@@ -1,4 +1,4 @@
-/* AK820 Control v0.4.0 — Full frontend controller wired to native Rust HID backend via wry IPC */
+/* AK820 Control v0.5.0 — Simple, reliable frontend wired to native Rust HID backend via wry IPC */
 (() => {
   "use strict";
 
@@ -9,7 +9,6 @@
   const MACRO_MAX = 100;
   const MACRO_REGION = 4008;
 
-  // Exact 82-key matrix verified against real AK820 MAX HE (0C45:80B1) flash dump
   const KEYS = [
     [0,"Esc",0x29,0,0,1,0],[1,"F1",0x3A,1.25,0,1,0],[2,"F2",0x3B,2.25,0,1,0],[3,"F3",0x3C,3.25,0,1,0],[4,"F4",0x3D,4.25,0,1,0],
     [5,"F5",0x3E,5.5,0,1,0],[6,"F6",0x3F,6.5,0,1,0],[7,"F7",0x40,7.5,0,1,0],[8,"F8",0x41,8.5,0,1,0],
@@ -48,11 +47,33 @@
     [0x00,"Off","Выкл",0,0,0],[0x01,"Static","Статика",1,0,0],[0x07,"Breathing","Дыхание",1,1,0],
     [0x08,"Spectrum","Спектр",0,1,0],[0x06,"Bloom","Цветение",0,1,0],[0x0B,"Wave","Волна",1,1,1],
     [0x10,"Flow","Поток",1,1,1],[0x0A,"Crosslines","Линии",1,1,1],[0x0C,"Peaks","Пики",1,1,1],
-    [0x12,"Slanted rain","Дождь",1,1,1],[0x09,"Fountain","Фонтан",1,1,0],[0x11,"Ridges","Хребты",1,1,0],
+    [0x12,"Rain","Дождь",1,1,1],[0x09,"Fountain","Фонтан",1,1,0],[0x11,"Ridges","Хребты",1,1,0],
     [0x13,"Pendulum","Маятник",1,1,0],[0x04,"Starry","Звёзды",1,1,0],[0x05,"Snowfall","Снег",1,1,0],
     [0x02,"React on","Реакт +",1,1,0],[0x03,"React off","Реакт −",1,1,0],[0x0D,"Burst","Вспышка",1,1,0],
-    [0x0E,"Cross","Крест",1,1,0],[0x0F,"Ripple","Рябь",1,1,0],[0x80,"Per-key","Поклавишная",0,0,0],
+    [0x0E,"Cross","Крест",1,1,0],[0x0F,"Ripple","Рябь",1,1,0],[0x80,"Per-key","Свой цвет",0,0,0],
   ].map(([id,en,ru,c,s,d]) => ({ id, en, ru, color: !!c, speed: !!s, dir: !!d }));
+
+  // Channel permutations for RGB hardware compatibility (e.g. GRB boards)
+  const CHANNEL_MAP = {
+    rgb: [0, 1, 2],
+    grb: [1, 0, 2],
+    bgr: [2, 1, 0],
+    rbg: [0, 2, 1],
+    gbr: [1, 2, 0],
+    brg: [2, 0, 1],
+  };
+  function toWire(rgb, order) {
+    const p = CHANNEL_MAP[order] || [0, 1, 2];
+    return [rgb[p[0]], rgb[p[1]], rgb[p[2]]];
+  }
+  function fromWire(wire, order) {
+    const p = CHANNEL_MAP[order] || [0, 1, 2];
+    const out = [0, 0, 0];
+    out[p[0]] = wire[0];
+    out[p[1]] = wire[1];
+    out[p[2]] = wire[2];
+    return out;
+  }
 
   const MOD_MASKS = [
     ["L-Ctrl",0x01],["L-Shift",0x02],["L-Alt",0x04],["L-Win",0x08],
@@ -83,63 +104,70 @@
 
   const I18N = {
     en: {
-      tabs: { actuation:"Actuation", keymap:"Keymap", advanced:"Advanced", macros:"Macros", lighting:"Lighting", calibration:"Calibration", profiles:"Profiles", system:"System" },
-      all:"All", arrows:"Arrows", alphas:"Alphas", mods:"Mods", nav:"Nav", clear:"Clear",
-      save:"Save", saved:"Saved", apply:"Apply", reset:"Reset", remove:"Remove",
-      actTitle:"Actuation & Rapid Trigger", actPoint:"Actuation point", rtOn:"Rapid Trigger", rtLink:"Link ↓ / ↑",
+      tabs: { actuation:"Actuation", lighting:"Lighting", keymap:"Keymap", macros:"Macros", advanced:"Advanced", calibration:"Calibration", profiles:"Profiles", system:"Settings" },
+      reload:"Reload", all:"All", arrows:"Arrows", alphas:"Letters", mods:"Mods", nav:"Nav", clear:"Deselect",
+      save:"Save", saved:"Saved", apply:"Apply", remove:"Remove", yes:"Yes", cancel:"Cancel",
+      actTitle:"Actuation & Rapid Trigger", actPoint:"Actuation point", rtOn:"Rapid Trigger", rtLink:"Same ↓/↑",
       rtPress:"Press reset (↓)", rtRel:"Release reset (↑)", cont:"Continuous RT", bopt:"Bottom damp",
-      monTitle:"Live switch monitor", monSub:"Follows whichever key you press (0x66/0x67).", liveTest:"Live test", stop:"Stop",
-      idle:"Idle", calibrated:"Calibrated", uncalibrated:"Uncalibrated",
-      kmTitle:"Keymap", base:"Base", fn:"Fn", swap2:"Swap 2", resetKey:"Reset key", resetLayer:"Reset layer", combine:"Combine:",
+      monTitle:"Live key travel", monSub:"Press any key on the keyboard — it shows up here automatically.",
+      pause:"Pause", resume:"Resume", idle:"Press a key…", unit:"mm",
+      ledFx:"Lighting mode", ledBr:"Brightness", ledSpd:"Speed", ledRb:"Rainbow", fxCol:"Color:",
+      perKey:"Paint keys", perKeySub:"Click or drag on keys above, then press Save.",
+      fill:"Fill:", fillOff:"Turn all off", grad:"Gradient:", order:"Channel order:", rgbTest:"Test R / G / B",
+      rgbHelp:"If colors look wrong on the keyboard, press Test R / G / B: F1–F4 should be red, F5–F8 green, F9–F12 blue. If swapped, pick the matching channel order.",
+      kmTitle:"Keymap", base:"Base layer", fn:"Fn layer", swap2:"Swap 2", resetKey:"Reset key", resetLayer:"Reset layer",
+      kmFilter:"Search key…", fnWarn:"Note: some firmware builds ignore Fn-layer overrides.", defLbl:"default",
+      macTitle:"Macros", macList:"List", macNew:"+ New", macName:"Name", rec:"Record", stopRec:"Stop", macClear:"Clear",
+      macAdd:"Add press", mouse:"Mouse", macAddBtn:"Add", macNorm:"Same delay (ms)", macBind:"Bind to selected key",
+      macBindBtn:"Bind", macSteps:"Steps", m0:"Once", m1:"Repeat N", m2:"Toggle",
       advTitle:"Advanced keys", advList:"Active bindings", addPair:"Add pair", addDks:"Add DKS", addMt:"Add Mod-Tap", addTgl:"Add Toggle",
-      macTitle:"Macro studio", macList:"Macros", macName:"Name", rec:"Record", stopRec:"Stop rec", macAdd:"Add step", mouse:"Mouse", macNorm:"Uniform delay (ms)", macBind:"Bind to selected key", macSteps:"Timeline",
-      ledFx:"Hardware effects", ledBr:"Brightness", ledSpd:"Speed", ledRb:"Multicolor", perKey:"Per-key color", perKeySub:"Turn Brush on and paint across keys above.",
-      brushOn:"Brush on", brushOff:"Brush off", fill:"Fill:", grad:"Gradient:", themes:"Themes:",
-      calTitle:"Sensor calibration", calStart:"Start calibration", calFinish:"Save & finish",
-      profTitle:"Profiles", bkpTitle:"Backups", saveCur:"Save current", import:"Import", folder:"Folder", refresh:"Refresh", restore:"Restore",
-      hwTitle:"Hardware settings", poll:"Polling rate", sleep:"Sleep timeout", dzTop:"Top dead zone", dzBot:"Bottom dead zone",
-      stab:"Stability mode", adap:"Adaptive calibration", wake:"All-key wake", resetLbl:"Reset memory (0x0F)",
-      appTitle:"Application", autoBkp:"Auto-backup before resets", tray:"Minimize to tray on close", autostart:"Start with Windows", autoUpd:"Auto-check GitHub updates",
-      checkUpd:"Check updates", demoMode:"Demo mode", liveMode:"Connect USB", diagTitle:"Diagnostics & raw HID", copyRep:"Copy report", send:"Send",
-      connecting:"Connecting to AK820 MAX HE", connHint:"Connect the keyboard with the USB cable (interface 0xFF68).",
-      retry:"Retry USB", openDemo:"Open demo",
-      ledQuirk:"Note: v1.06 firmware always reads back RGB as white on 0x13 — your chosen effect color is kept locally and still sent on Save.",
-      calHint:"Reads all 82 magnetic sensors round-robin (0x64/0x65). Typing pauses while active — press every key fully down, then click Save & finish.",
-      calClear:"Clear", lgOk:"Calibrated", lgUn:"Uncalibrated", lgDr:"Drift > 12 ADC",
-      calSt:"Status", calRest:"Rest ADC", calBot:"Bottom ADC", calLive:"Live ADC", calTrv:"Travel", calDrift:"Rest drift",
-      macNew:"+ New", macClear:"Clear", macTap:"+ Tap", macBindBtn:"Bind", kmFilter:"Filter keys…", profPh:"Profile name (e.g. CS2)",
+      calTitle:"Calibration", calStart:"Start calibration", calFinish:"Done & save", calClear:"Reset",
+      calHint:"Typing pauses during calibration. Press every yellow key fully down until it turns green, then press Done.",
+      calOk:"Calibrated", calUn:"Not calibrated", calDr:"Drift", calSt:"Status", calTrv:"Travel", calRest:"Rest ADC", calBot:"Bottom ADC", calLive:"Live ADC", calDrift:"Drift",
+      profTitle:"Profiles", bkpTitle:"Backups", saveCur:"Save", imp:"Import", folder:"Folder", refresh:"Refresh", restore:"Restore", profPh:"Name (e.g. CS2)",
+      hwTitle:"Keyboard settings", poll:"Polling rate", sleep:"Sleep (minutes)", dzTop:"Top dead zone", dzBot:"Bottom dead zone",
+      stab:"Stability mode", adap:"Adaptive calibration", wake:"Wake on any key", resetLbl:"Reset memory",
+      rstKeys:"Keys & RT", rstRgb:"Lighting", rstMac:"Macros", rstCal:"Calibration", rstAll:"Factory reset",
+      appTitle:"Application", autoBkp:"Auto-backup before reset", tray:"Minimize to tray on close", autostart:"Start with Windows", autoUpd:"Check GitHub updates",
+      checkUpd:"Check updates", demoMode:"Demo mode", liveMode:"Use USB keyboard", diagTitle:"Diagnostics (HID)", copyRep:"Copy report", send:"Send",
+      emptyTitle:"Keyboard not connected", emptyDesc:"Connect AK820 MAX HE via USB cable.", retry:"Retry", openDemo:"Open demo",
     },
     ru: {
-      tabs: { actuation:"Ход и RT", keymap:"Раскладка", advanced:"Функции", macros:"Макросы", lighting:"Подсветка", calibration:"Калибровка", profiles:"Профили", system:"Система" },
-      all:"Все", arrows:"Стрелки", alphas:"Буквы", mods:"Модиф.", nav:"Навиг.", clear:"Снять",
-      save:"Сохранить", saved:"Сохранено", apply:"Применить", reset:"Сброс", remove:"Удалить",
-      actTitle:"Срабатывание и Rapid Trigger", actPoint:"Точка срабатывания", rtOn:"Rapid Trigger", rtLink:"Связать ↓ / ↑",
-      rtPress:"Сброс нажатия (↓)", rtRel:"Сброс отпускания (↑)", cont:"Непрерывный RT", bopt:"Сглаживание дна",
-      monTitle:"Монитор свитча", monSub:"Автоматически следит за нажатой клавишей (0x66/0x67).", liveTest:"Тест хода", stop:"Стоп",
-      idle:"Ожидание", calibrated:"Откалибрована", uncalibrated:"Не откалибр.",
-      kmTitle:"Раскладка", base:"Основной", fn:"Fn-слой", swap2:"Обмен 2", resetKey:"Сброс клав.", resetLayer:"Сброс слоя", combine:"Модиф.:",
+      tabs: { actuation:"Срабатывание", lighting:"Подсветка", keymap:"Клавиши", macros:"Макросы", advanced:"Функции", calibration:"Калибровка", profiles:"Профили", system:"Настройки" },
+      reload:"Обновить", all:"Все", arrows:"Стрелки", alphas:"Буквы", mods:"Модиф.", nav:"Навиг.", clear:"Снять",
+      save:"Сохранить", saved:"Сохранено", apply:"Применить", remove:"Удалить", yes:"Да", cancel:"Отмена",
+      actTitle:"Срабатывание и Rapid Trigger", actPoint:"Точка срабатывания", rtOn:"Rapid Trigger", rtLink:"Одинаково ↓/↑",
+      rtPress:"Чувствительность нажатия (↓)", rtRel:"Чувствительность отпускания (↑)", cont:"Непрерывный RT", bopt:"Сглаживание дна",
+      monTitle:"Живой ход клавиши", monSub:"Нажмите любую клавишу на клавиатуре — покажется здесь.",
+      pause:"Пауза", resume:"Включить", idle:"Нажмите клавишу…", unit:"мм",
+      ledFx:"Режим подсветки", ledBr:"Яркость", ledSpd:"Скорость", ledRb:"Радуга", fxCol:"Цвет:",
+      perKey:"Покраска клавиш", perKeySub:"Кликайте или ведите мышкой по клавишам выше, потом нажмите «Сохранить».",
+      fill:"Залить:", fillOff:"Выключить все", grad:"Градиент:", order:"Порядок каналов:", rgbTest:"Тест R / G / B",
+      rgbHelp:"Если цвета на клавиатуре не совпадают с экраном, нажмите «Тест R / G / B»: F1–F4 должны быть красными, F5–F8 зелёными, F9–F12 синими. Если перепутаны — выберите другой порядок каналов.",
+      kmTitle:"Назначение клавиш", base:"Основной слой", fn:"Fn-слой", swap2:"Поменять 2", resetKey:"Сбросить клавишу", resetLayer:"Сбросить слой",
+      kmFilter:"Поиск клавиши…", fnWarn:"Примечание: некоторые прошивки игнорируют изменения Fn-слоя.", defLbl:"по умолчанию",
+      macTitle:"Макросы", macList:"Список", macNew:"+ Создать", macName:"Название", rec:"Записать", stopRec:"Стоп", macClear:"Очистить",
+      macAdd:"Добавить нажатие", mouse:"Мышь", macAddBtn:"Добавить", macNorm:"Одинаковая пауза (мс)", macBind:"Назначить на выбранную клавишу",
+      macBindBtn:"Привязать", macSteps:"Шаги", m0:"1 раз", m1:"Повтор N", m2:"Переключатель",
       advTitle:"Расширенные функции", advList:"Активные привязки", addPair:"Добавить пару", addDks:"Добавить DKS", addMt:"Добавить Mod-Tap", addTgl:"Добавить Toggle",
-      macTitle:"Макросы", macList:"Список", macName:"Название", rec:"Запись", stopRec:"Стоп", macAdd:"Добавить шаг", mouse:"Мышь", macNorm:"Единая пауза (мс)", macBind:"Назначить на клавишу", macSteps:"Шаги",
-      ledFx:"Аппаратные эффекты", ledBr:"Яркость", ledSpd:"Скорость", ledRb:"Радуга", perKey:"Поклавишный цвет", perKeySub:"Включите кисть и красьте клавиши выше.",
-      brushOn:"Кисть вкл", brushOff:"Кисть выкл", fill:"Заливка:", grad:"Градиент:", themes:"Темы:",
-      calTitle:"Калибровка датчиков", calStart:"Начать калибровку", calFinish:"Сохранить и выйти",
-      profTitle:"Профили", bkpTitle:"Бэкапы", saveCur:"Сохранить", import:"Импорт", folder:"Папка", refresh:"Обновить", restore:"Восстановить",
-      hwTitle:"Параметры клавиатуры", poll:"Частота опроса", sleep:"Таймаут сна", dzTop:"Верхняя мёртвая зона", dzBot:"Нижняя мёртвая зона",
-      stab:"Режим стабильности", adap:"Адаптивная калибровка", wake:"Пробуждение любой", resetLbl:"Сброс памяти (0x0F)",
-      appTitle:"Приложение", autoBkp:"Автобэкап перед сбросом", tray:"Сворачивать в трей", autostart:"Автозапуск Windows", autoUpd:"Автопроверка обновлений",
-      checkUpd:"Проверить", demoMode:"Демо-режим", liveMode:"Реальная USB", diagTitle:"Диагностика и HID", copyRep:"Отчёт", send:"Отправить",
-      connecting:"Подключаемся к AK820 MAX HE", connHint:"Подключите клавиатуру кабелем USB (интерфейс 0xFF68).",
-      retry:"Повторить", openDemo:"Демо-режим",
-      ledQuirk:"Примечание: прошивка v1.06 всегда возвращает RGB белым по 0x13 — выбранный цвет эффекта сохраняется локально и всё равно отправляется при записи.",
-      calHint:"Опрашивает все 82 магнитных датчика по кругу (0x64/0x65). На время калибровки печать отключена — нажмите каждую клавишу до упора и сохраните.",
-      calClear:"Очистить", lgOk:"Откалибрована", lgUn:"Не откалибр.", lgDr:"Дрейф > 12 ADC",
-      calSt:"Статус", calRest:"Покой ADC", calBot:"Дно ADC", calLive:"Текущий ADC", calTrv:"Ход", calDrift:"Дрейф",
-      macNew:"+ Новый", macClear:"Очистить", macTap:"+ Клик", macBindBtn:"Привязать", kmFilter:"Поиск клавиш…", profPh:"Название профиля (напр. CS2)",
+      calTitle:"Калибровка датчиков", calStart:"Начать калибровку", calFinish:"Готово", calClear:"Сброс",
+      calHint:"Во время калибровки печать отключается. Нажмите каждую жёлтую клавишу до самого упора, чтобы она стала зелёной, потом нажмите «Готово».",
+      calOk:"Откалибрована", calUn:"Не откалибрована", calDr:"Дрейф", calSt:"Статус", calTrv:"Ход", calRest:"Покой ADC", calBot:"Дно ADC", calLive:"Текущий ADC", calDrift:"Дрейф",
+      profTitle:"Профили", bkpTitle:"Резервные копии", saveCur:"Сохранить", imp:"Импорт", folder:"Папка", refresh:"Обновить", restore:"Восстановить", profPh:"Название (например, CS2)",
+      hwTitle:"Параметры клавиатуры", poll:"Частота опроса", sleep:"Сон (минут)", dzTop:"Верхняя мёртвая зона", dzBot:"Нижняя мёртвая зона",
+      stab:"Режим стабильности", adap:"Адаптивная калибровка", wake:"Пробуждение любой клавишей", resetLbl:"Сброс памяти",
+      rstKeys:"Клавиши и RT", rstRgb:"Подсветка", rstMac:"Макросы", rstCal:"Калибровка", rstAll:"Полный сброс",
+      appTitle:"Приложение", autoBkp:"Автобэкап перед сбросом", tray:"Сворачивать в трей при закрытии", autostart:"Запускать с Windows", autoUpd:"Проверять обновления с GitHub",
+      checkUpd:"Проверить обновления", demoMode:"Демо-режим", liveMode:"Реальная USB", diagTitle:"Диагностика (HID)", copyRep:"Копировать отчёт", send:"Отправить",
+      emptyTitle:"Клавиатура не подключена", emptyDesc:"Подключите AK820 MAX HE кабелем USB.", retry:"Повторить", openDemo:"Открыть демо",
     },
   };
 
+  // True #000000 OFF swatch first so users never accidentally paint dim #1A1A18 gray!
+  const SWATCHES = ["#000000","#FFFFFF","#FF0000","#FF6A00","#FFD600","#00CC44","#00BFFF","#2563EB","#9333EA","#FF2A85"];
+
   const state = {
-    lang: "en",
+    lang: "ru",
     tab: "actuation",
     connected: false,
     meta: null,
@@ -149,7 +177,10 @@
     sensors: new Map(),
     liveKeyId: 34,
     streamMode: "off", // off | sim | calib
+    simPausedByUser: false,
+    resumeSimTimer: null,
     calPackets: 0,
+    calDirtyPaint: false,
     kmLayer: "base",
     kmMods: 0,
     advMode: "socd",
@@ -164,28 +195,21 @@
     macroNames: [],
     macSel: 0,
     macRec: false,
-    brushOn: false,
-    brushRgb: [0xE8, 0x5A, 0x1A],
-    ledLocalColor: [0xE8, 0x5A, 0x1A],
+    brushRgb: [37, 99, 235],
+    ledLocalColor: [255, 0, 0],
     ledLocalRainbow: false,
+    colorOrder: "rgb",
     diagRegion: "info",
     dirty: { rt: false, keys: false, fn: false, dks: false, macros: false, led: false, colors: false, settings: false },
     profiles: [],
     backups: [],
-    cfg: { auto_backup: true, close_to_tray: false, check_updates: true, autostart: false },
-    version: "0.4.0",
+    cfg: { auto_backup: true, close_to_tray: false, check_updates: true, autostart: false, color_order: "rgb" },
+    version: "0.5.0",
     pendingReset: null,
-    spark: new Array(70).fill(0),
     updateInfo: null,
     rawLog: [],
     hasIpc: !!(window.ipc && typeof window.ipc.postMessage === "function"),
   };
-
-  function post(msg) {
-    if (state.hasIpc) {
-      window.ipc.postMessage(JSON.stringify(msg));
-    }
-  }
 
   const $ = (id) => document.getElementById(id);
   const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
@@ -200,25 +224,36 @@
     return [parseInt(c.slice(0,2),16), parseInt(c.slice(2,4),16), parseInt(c.slice(4,6),16)];
   };
 
+  function post(msg) {
+    if (state.hasIpc) window.ipc.postMessage(JSON.stringify(msg));
+  }
+
   let toastTimer = null;
   function showToast(text, isErr = false) {
     const el = $("toast");
     el.textContent = text;
-    el.className = `toast ${isErr ? "err" : "ok"}`;
+    el.className = `toast ${isErr ? "err" : ""}`;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add("hidden"), 2600);
+    toastTimer = setTimeout(() => el.classList.add("hidden"), 2800);
   }
 
-  // ---- Codec helpers matching Rust protocol.rs exactly ----
+  // Real travel in mm: guards against firmware step-tracker overflow (> stroke_mm) using raw ADC.
+  function displayTravelMm(s) {
+    if (!s) return 0;
+    const maxMm = (s.stroke_dmm || 34) / 10;
+    if (s.travel / 100 > maxMm + 0.05 && s.rest_adc > s.bottom_adc + 200) {
+      return clamp((s.rest_adc - s.live_adc) / (s.rest_adc - s.bottom_adc), 0, 1) * maxMm;
+    }
+    return clamp(s.travel / 100, 0, maxMm);
+  }
+
   function decodeInfo(buf) {
-    if (!buf || buf.length < 22) return { fw: "—", marker: 0, macroCap: 4008, sw: 0, tftFrames: 0 };
+    if (!buf || buf.length < 22) return { fw: "—", macroCap: 4008, tftFrames: 0 };
     const b8 = buf[8], b9 = buf[9];
     const n = (b8 & 0x0F) + 10 * (b8 >> 4) + 100 * b9;
     return {
       fw: `${Math.floor(n / 100)}.${String(n % 100).padStart(2, "0")}`,
-      marker: buf[3],
       macroCap: buf[2] + ((buf[3] & 0x7F) << 8),
-      sw: buf[20],
       tftFrames: u16(buf, 22),
     };
   }
@@ -293,8 +328,8 @@
     if (b.type === "wheel") return b.dir === 1 ? "Whl↑" : "Whl↓";
     if (b.type === "macro") return `M${b.index + 1}`;
     if (b.type === "dks") return "DKS";
-    if (b.type === "mt") return `MT`;
-    if (b.type === "tgl") return `TGL`;
+    if (b.type === "mt") return "MT";
+    if (b.type === "tgl") return "TGL";
     if (b.type === "socd") return "SOCD";
     if (b.type === "rs") return "RS";
     return "?";
@@ -345,73 +380,77 @@
     return state.selected.size ? Array.from(state.selected) : ALL_IDS.slice();
   }
   function primaryKeyId() {
-    if (state.selected.size) return state.selected.values().next().value;
-    return 34;
+    return state.selected.size ? state.selected.values().next().value : 34;
   }
 
-  // ---- Build physical keyboard DOM once ----
+  function ensureStreamForTab() {
+    if (!state.connected) return;
+    if (state.tab === "actuation") {
+      if (!state.simPausedByUser && state.streamMode !== "sim") {
+        post({ cmd: "set_stream", mode: "sim" });
+      }
+    } else if (state.streamMode === "sim") {
+      post({ cmd: "set_stream", mode: "off" });
+    }
+  }
+
+  // ---- Build flat 2D keyboard ----
   const keyEls = new Map();
   function buildKeyboard() {
     const plate = $("keyboard-plate");
     plate.innerHTML = "";
     for (const k of KEYS) {
       const el = document.createElement("div");
-      el.className = `keycap${k.isMod ? " is-mod" : ""}${k.label.length >= 4 ? " is-long" : ""}`;
+      el.className = `key${k.isMod ? " mod" : ""}${k.label.length >= 4 ? " long" : ""}`;
       el.dataset.id = k.id;
       el.style.left = `${(k.x / BOARD_W) * 100}%`;
       el.style.top = `${(k.y / BOARD_H) * 100}%`;
       el.style.width = `${(k.w / BOARD_W) * 100}%`;
       el.style.height = `${(1 / BOARD_H) * 100}%`;
 
-      const body = document.createElement("div");
-      body.className = "keycap-body";
+      const inner = document.createElement("div");
+      inner.className = "key-inner";
       const lbl = document.createElement("span");
-      lbl.className = "keycap-lbl";
+      lbl.className = "key-lbl";
       lbl.textContent = k.label;
       const sub = document.createElement("span");
-      sub.className = "keycap-sub";
-      const dot = document.createElement("i");
-      dot.className = "keycap-dot hidden";
-      const depth = document.createElement("div");
-      depth.className = "keycap-depth hidden";
-      const depthFill = document.createElement("i");
-      depth.appendChild(depthFill);
-
-      body.append(dot, lbl, sub, depth);
-      el.appendChild(body);
+      sub.className = "key-sub";
+      const bar = document.createElement("div");
+      bar.className = "key-bar hidden";
+      inner.append(lbl, sub, bar);
+      el.appendChild(inner);
       plate.appendChild(el);
-      keyEls.set(k.id, { el, body, lbl, sub, dot, depth, depthFill, key: k });
+      keyEls.set(k.id, { el, inner, lbl, sub, bar, key: k });
     }
 
-    // Smooth click + shift/ctrl multi-select + drag lasso + brush paint
     let dragStart = null;
     let didDrag = false;
     let painting = false;
-    const chassis = $("keyboard-chassis");
+    const frame = $("keyboard-chassis");
     const lasso = $("lasso");
 
     plate.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
-      const cap = e.target.closest(".keycap");
-      if (state.tab === "lighting" && state.brushOn) {
+      const cap = e.target.closest(".key");
+      // On Lighting tab, clicking or dragging directly paints keys (switches to custom mode automatically).
+      if (state.tab === "lighting") {
         painting = true;
         if (cap) paintKey(+cap.dataset.id);
         return;
       }
-      const r = chassis.getBoundingClientRect();
+      const r = frame.getBoundingClientRect();
       dragStart = { x: e.clientX - r.left, y: e.clientY - r.top, capId: cap ? +cap.dataset.id : null };
       didDrag = false;
     });
 
     window.addEventListener("pointermove", (e) => {
       if (painting) {
-        const el = document.elementFromPoint(e.clientX, e.clientY);
-        const cap = el?.closest(".keycap");
+        const cap = document.elementFromPoint(e.clientX, e.clientY)?.closest(".key");
         if (cap) paintKey(+cap.dataset.id);
         return;
       }
       if (!dragStart) return;
-      const r = chassis.getBoundingClientRect();
+      const r = frame.getBoundingClientRect();
       const cx = e.clientX - r.left, cy = e.clientY - r.top;
       if (Math.hypot(cx - dragStart.x, cy - dragStart.y) > 7) {
         didDrag = true;
@@ -446,7 +485,7 @@
         } else {
           state.selected.clear();
           state.selected.add(id);
-          state.liveKeyId = id;
+          if (state.streamMode !== "sim") state.liveKeyId = id;
         }
       }
       dragStart = null;
@@ -455,214 +494,159 @@
     });
   }
 
+  function setPerKeyRgb(id, rgb) {
+    if (!state.dump || id >= 126) return;
+    const o = id * 4;
+    state.dump.colors[o] = id;
+    state.dump.colors[o + 1] = rgb[0];
+    state.dump.colors[o + 2] = rgb[1];
+    state.dump.colors[o + 3] = rgb[2];
+  }
+
+  function getPerKeyRgb(id) {
+    const o = id * 4;
+    return [state.dump.colors[o + 1] || 0, state.dump.colors[o + 2] || 0, state.dump.colors[o + 3] || 0];
+  }
+
   function paintKey(id) {
     if (!state.dump || id >= 126) return;
-    if (state.dump.led[0] !== CUSTOM_FX) {
+    if (state.dump.led[0] !== CUSTOM_FX && state.dump.led[0] !== 0x14) {
       state.dump.led[0] = CUSTOM_FX;
       state.dirty.led = true;
     }
-    const o = id * 4;
-    state.dump.colors[o] = id;
-    state.dump.colors[o + 1] = state.brushRgb[0];
-    state.dump.colors[o + 2] = state.brushRgb[1];
-    state.dump.colors[o + 3] = state.brushRgb[2];
+    setPerKeyRgb(id, state.brushRgb);
     state.dirty.colors = true;
     updateSaveButtons();
-    renderBoardVisuals(performance.now() / 1000);
+    renderLighting();
+    renderBoardVisuals();
   }
 
-  // ---- HSV for smooth lighting preview ----
   function hsvRgb(h, s, v) {
     h = ((h % 1) + 1) % 1 * 6;
     const i = Math.floor(h), f = h - i;
-    const p = v*(1-s), q = v*(1-s*f), t = v*(1-s*(1-f));
-    const map = [[v,t,p],[q,v,p],[p,v,t],[p,q,v],[t,p,v],[v,p,q]][i];
+    const p = v*(1-s), q = v*(1-s*f), tt = v*(1-s*(1-f));
+    const map = [[v,tt,p],[q,v,p],[p,v,tt],[p,q,v],[tt,p,v],[v,p,q]][i];
     return [Math.round(map[0]*255), Math.round(map[1]*255), Math.round(map[2]*255)];
   }
 
-  function previewRgb(key, timeSec) {
-    const led = state.dump.led;
-    const fx = led[0];
-    const br = clamp(led[9] || 5, 1, 5) / 5;
-    const spd = 0.4 + clamp(led[10] || 3, 1, 5) * 0.38;
-    const dir = led[11] ? -1 : 1;
-    const tt = timeSec * spd;
-    const nx = key.x / BOARD_W, ny = key.y / BOARD_H;
-    const base = state.ledLocalColor;
-    const rb = state.ledLocalRainbow;
-    let rgb = base;
-    if (fx === 0x00) rgb = [0,0,0];
-    else if (fx === CUSTOM_FX || fx === 0x14) {
-      const o = key.id * 4;
-      rgb = [state.dump.colors[o+1]||0, state.dump.colors[o+2]||0, state.dump.colors[o+3]||0];
-    } else if (fx === 0x08 || fx === 0x06) {
-      rgb = hsvRgb(tt * 0.22 + (fx === 0x06 ? nx * 0.35 + ny * 0.2 : 0), 0.78, 1);
-    } else if (fx === 0x0B || fx === 0x10) {
-      if (rb) rgb = hsvRgb(nx * 0.85 - dir * tt * 0.3 + ny * 0.1, 0.78, 1);
-      else {
-        const w = 0.2 + 0.8 * Math.pow(Math.sin(nx * 6 - dir * tt * 2.2) * 0.5 + 0.5, 1.5);
-        rgb = [base[0]*w, base[1]*w, base[2]*w];
-      }
-    } else if (fx === 0x07) {
-      const w = Math.sin(tt * 1.4) * 0.5 + 0.5;
-      rgb = rb ? hsvRgb(tt * 0.1, 0.78, w) : [base[0]*w, base[1]*w, base[2]*w];
-    } else if (fx !== 0x01) {
-      const w = Math.pow(Math.sin((nx * 5 + ny * 3 - dir * tt * 2.0)) * 0.5 + 0.5, 2);
-      rgb = rb ? hsvRgb(nx * 0.5 + ny * 0.4 - tt * 0.18, 0.78, 0.25 + 0.75 * w) : [base[0]*w, base[1]*w, base[2]*w];
+  function previewRgb(key) {
+    const fx = state.dump.led[0];
+    const br = clamp(state.dump.led[9] || 5, 1, 5) / 5;
+    if (fx === 0x00) return [0, 0, 0];
+    if (fx === CUSTOM_FX || fx === 0x14) {
+      const c = getPerKeyRgb(key.id);
+      return [Math.round(c[0]*br), Math.round(c[1]*br), Math.round(c[2]*br)];
     }
-    return [Math.round(rgb[0]*br), Math.round(rgb[1]*br), Math.round(rgb[2]*br)];
+    if (fx === 0x08 || fx === 0x06 || state.ledLocalRainbow) {
+      const c = hsvRgb(key.x / BOARD_W * 0.85, 0.85, 1);
+      return [Math.round(c[0]*br), Math.round(c[1]*br), Math.round(c[2]*br)];
+    }
+    return [Math.round(state.ledLocalColor[0]*br), Math.round(state.ledLocalColor[1]*br), Math.round(state.ledLocalColor[2]*br)];
   }
 
-  function renderBoardVisuals(timeSec = 0) {
+  function renderBoardVisuals() {
     if (!state.dump) return;
-    const isLight = state.tab === "lighting";
-    const isCal = state.tab === "calibration";
-    const isKm = state.tab === "keymap";
-    const isAdv = state.tab === "advanced";
-    const isAct = state.tab === "actuation";
-
+    const tab = state.tab;
     for (const [id, entry] of keyEls) {
-      const { el, body, lbl, sub, dot, depth, depthFill, key } = entry;
-      el.className = `keycap${key.isMod ? " is-mod" : ""}${key.label.length >= 4 ? " is-long" : ""}`;
-      body.style.background = "";
-      body.style.borderColor = "";
+      const { el, inner, lbl, sub, bar, key } = entry;
+      el.className = `key${key.isMod ? " mod" : ""}${key.label.length >= 4 ? " long" : ""}`;
+      inner.style.background = "";
+      inner.style.borderColor = "";
       lbl.style.color = "";
       sub.style.color = "";
-      dot.classList.add("hidden");
-      depth.classList.add("hidden");
+      sub.textContent = "";
+      bar.classList.add("hidden");
 
-      if (state.selected.has(id)) el.classList.add("selected");
-      const sample = state.sensors.get(id);
-      if (sample && sample.travel > 12) el.classList.add("pressed");
+      if (tab !== "lighting" && state.selected.has(id)) el.classList.add("sel");
 
-      if (isAct) {
+      const s = state.sensors.get(id);
+      const mm = displayTravelMm(s);
+
+      if (tab === "actuation") {
         const rt = decodeRt(id);
         sub.textContent = (rt.act / 100).toFixed(2);
-        if (rt.press > 0 && rt.rel > 0) dot.classList.remove("hidden");
-        if (sample && sample.travel > 5) {
-          depth.classList.remove("hidden");
-          depthFill.style.width = `${clamp(sample.travel / state.limits.travel, 0, 1) * 100}%`;
+        if (state.streamMode === "sim" && mm > 0.15) {
+          el.classList.add("pressed");
+          bar.classList.remove("hidden");
         }
-      } else if (isKm || isAdv) {
-        const buf = isKm && state.kmLayer === "fn" ? state.dump.fn_layer : state.dump.keys;
+      } else if (tab === "keymap" || tab === "advanced") {
+        const buf = tab === "keymap" && state.kmLayer === "fn" ? state.dump.fn_layer : state.dump.keys;
         const b = decodeBinding(buf, id);
-        if (b.type !== "default" && (!isAdv || ["socd","rs","dks","mt","tgl"].includes(b.type))) {
+        if (b.type !== "default" && (tab !== "advanced" || ["socd","rs","dks","mt","tgl"].includes(b.type))) {
           sub.textContent = bindingLabel(b) || "";
-          if (["socd","rs","dks","mt","tgl"].includes(b.type)) el.classList.add(`adv-${b.type}`);
-          else dot.classList.remove("hidden");
-        } else {
-          sub.textContent = "";
+          if (["socd","rs","dks","mt","tgl"].includes(b.type)) el.classList.add("adv");
         }
-      } else if (isLight) {
-        sub.textContent = "";
-        const [r, g, b] = previewRgb(key, timeSec);
-        body.style.background = `linear-gradient(180deg, rgba(${r},${g},${b},0.65) 0%, rgba(${r},${g},${b},0.85) 100%)`;
-        body.style.borderColor = `rgba(${r},${g},${b},0.9)`;
-        const lum = r * 0.299 + g * 0.587 + b * 0.114;
-        lbl.style.color = lum > 155 ? "#1A1A18" : "#F8F7F4";
-      } else if (isCal) {
-        if (sample) {
-          const drift = Math.abs(sample.rest_adc - sample.live_adc);
-          if (!sample.calibrated) el.classList.add("cal-warn");
-          else if (sample.travel === 0 && drift > 12) el.classList.add("cal-bad");
-          else el.classList.add("cal-ok");
-          sub.textContent = sample.travel > 0 ? (sample.travel / 100).toFixed(2) : String(sample.live_adc);
-          if (sample.travel > 5) {
-            depth.classList.remove("hidden");
-            depthFill.style.width = `${clamp(sample.travel / state.limits.travel, 0, 1) * 100}%`;
-          }
+      } else if (tab === "lighting") {
+        const [r, g, b] = previewRgb(key);
+        if (r === 0 && g === 0 && b === 0) {
+          inner.style.background = "#1f2937";
+          inner.style.borderColor = "#111827";
+          lbl.style.color = "#9ca3af";
         } else {
-          sub.textContent = "—";
+          inner.style.background = `rgb(${r},${g},${b})`;
+          inner.style.borderColor = "rgba(0,0,0,0.2)";
+          const lum = r * 0.299 + g * 0.587 + b * 0.114;
+          lbl.style.color = lum > 145 ? "#111827" : "#ffffff";
+        }
+      } else if (tab === "calibration") {
+        if (s) {
+          const drift = Math.abs(s.rest_adc - s.live_adc);
+          if (!s.calibrated) el.classList.add("cal-warn");
+          else if (mm < 0.05 && drift > 12) el.classList.add("cal-bad");
+          else el.classList.add("cal-ok");
+          // Show numbers ONLY while the key is actively pressed so 82 keys don't flicker!
+          if (state.streamMode === "calib" && mm > 0.20) {
+            sub.textContent = mm.toFixed(1);
+            bar.classList.remove("hidden");
+          }
         }
       }
     }
 
     const selRead = $("selection-readout");
-    if (state.selected.size === 0) selRead.textContent = state.lang === "ru" ? "Все 82 клавиши" : "All 82 keys";
-    else if (state.selected.size === 1) {
-      const id = primaryKeyId();
-      selRead.textContent = `${KEY_BY_ID.get(id)?.label || "?"} · id ${id}`;
-    } else selRead.textContent = `${state.selected.size} ${state.lang === "ru" ? "выбрано" : "selected"}`;
+    if (tab === "lighting") {
+      selRead.textContent = state.lang === "ru" ? "Клик/протяжка — покрасить клавишу" : "Click or drag to paint keys";
+    } else if (state.selected.size === 0) {
+      selRead.textContent = state.lang === "ru" ? "Все 82 клавиши" : "All 82 keys";
+    } else if (state.selected.size === 1) {
+      selRead.textContent = KEY_BY_ID.get(primaryKeyId())?.label || "?";
+    } else {
+      selRead.textContent = `${state.selected.size}`;
+    }
   }
 
-  // ---- Render switch cutaway + live sparkline ----
-  function renderSwitchMonitor() {
+  function renderMonitor() {
     if (!state.dump) return;
     const keyId = state.streamMode === "sim" ? state.liveKeyId : primaryKeyId();
     const k = KEY_BY_ID.get(keyId) || KEYS[32];
     const rt = decodeRt(keyId);
     const s = state.sensors.get(keyId);
-    const maxMm = state.limits.travel / 100;
-    const mm = s ? s.travel / 100 : 0;
-    const frac = clamp(mm / maxMm, 0, 1);
+    const maxMm = (s?.stroke_dmm || state.limits.travel / 10) / 10;
+    const mm = state.streamMode === "sim" ? displayTravelMm(s) : 0;
 
-    // Move plunger vertically up to 44px max travel inside cutaway
-    const dy = frac * 44;
-    $("svg-plunger").setAttribute("transform", `translate(0, ${dy.toFixed(2)})`);
-    $("svg-cap-label").textContent = k.label;
-
-    // Compress spring coils smoothly
-    const topY = 112 + dy * 0.85;
-    const botY = 168;
-    const coils = 5;
-    let d = `M109 ${topY.toFixed(1)}`;
-    for (let i = 1; i <= coils; i++) {
-      const y = topY + ((botY - topY) * i) / (coils + 0.5);
-      const x = i % 2 === 1 ? 120 : 98;
-      d += ` L${x} ${y.toFixed(1)}`;
-    }
-    d += ` L109 ${botY}`;
-    $("svg-spring").setAttribute("d", d);
-
-    // Actuation threshold marker (mapped across 30..160)
-    const actFrac = clamp((rt.act / 100) / maxMm, 0, 1);
-    const actY = 30 + actFrac * 130;
-    $("svg-act-marker").setAttribute("transform", `translate(0, ${(actY - 40).toFixed(1)})`);
-    $("svg-act-text").textContent = (rt.act / 100).toFixed(2);
-
-    $("mon-mm").textContent = mm.toFixed(2);
     $("mon-key").textContent = k.label;
-    $("mon-state").textContent = !s ? t("idle") : s.calibrated ? t("calibrated") : t("uncalibrated");
-    $("mon-rest").textContent = s ? s.rest_adc : "—";
-    $("mon-bot").textContent = s ? s.bottom_adc : "—";
-    $("mon-live").textContent = s ? s.live_adc : "—";
-    $("mon-drift").textContent = s ? `${s.rest_adc - s.live_adc >= 0 ? "+" : ""}${s.rest_adc - s.live_adc}` : "—";
+    $("mon-mm").textContent = mm.toFixed(2);
+    $("mon-unit").textContent = `${t("unit")} / ${maxMm.toFixed(1)}`;
+    $("mon-state").textContent = state.streamMode === "sim"
+      ? (mm > 0.15 ? (state.lang === "ru" ? "Нажата" : "Pressed") : t("idle"))
+      : (state.lang === "ru" ? "На паузе" : "Paused");
+    $("mon-meta").textContent = s ? `ADC: ${s.live_adc} (${s.rest_adc} → ${s.bottom_adc})` : "";
 
-    const btn = $("btn-stream-toggle");
-    btn.textContent = state.streamMode === "sim" ? t("stop") : t("liveTest");
-    btn.classList.toggle("btn-primary", state.streamMode === "sim");
-    btn.classList.toggle("dirty", state.streamMode === "sim");
+    $("meter-fill").style.height = `${clamp(mm / maxMm, 0, 1) * 100}%`;
+    const actMm = rt.act / 100;
+    $("meter-line").style.top = `${clamp(actMm / maxMm, 0, 1) * 100}%`;
+    $("meter-act-lbl").textContent = actMm.toFixed(2);
 
-    // Draw sparkline
-    const cv = $("sparkline");
-    const ctx = cv.getContext("2d");
-    const w = cv.width, h = cv.height;
-    ctx.clearRect(0, 0, w, h);
-    // Actuation dashed reference
-    const ay = 4 + (rt.act / 100 / maxMm) * (h - 8);
-    ctx.strokeStyle = "rgba(232,90,26,0.45)";
-    ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.moveTo(0, ay); ctx.lineTo(w, ay); ctx.stroke();
-    ctx.setLineDash([]);
-    // Trace
-    ctx.strokeStyle = "#1A1A18";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    state.spark.forEach((val, idx) => {
-      const x = (idx / (state.spark.length - 1)) * w;
-      const y = 4 + clamp(val / maxMm, 0, 1) * (h - 8);
-      if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    });
-    ctx.stroke();
+    $("btn-stream-toggle").textContent = state.streamMode === "sim" ? t("pause") : t("resume");
   }
 
   function updateSaveButtons() {
     const map = [
       ["btn-save-rt", state.dirty.rt, "actuation"],
-      ["btn-save-km", state.dirty.keys || state.dirty.fn, "keymap"],
-      ["btn-save-adv", state.dirty.dks || state.dirty.keys, "advanced"],
-      ["btn-save-mac", state.dirty.macros, "macros"],
       ["btn-save-led", state.dirty.led || state.dirty.colors, "lighting"],
+      ["btn-save-km", state.dirty.keys || state.dirty.fn, "keymap"],
+      ["btn-save-mac", state.dirty.macros, "macros"],
+      ["btn-save-adv", state.dirty.dks || state.dirty.keys, "advanced"],
       ["btn-save-settings", state.dirty.settings, "system"],
     ];
     for (const [btnId, isDirty, tabName] of map) {
@@ -680,21 +664,66 @@
     const id = primaryKeyId();
     const rt = decodeRt(id);
     const L = state.limits;
-    $("lbl-act-scope").textContent = state.selected.size === 0 ? (state.lang === "ru" ? "Все 82 клавиши" : "All 82 keys")
-      : state.selected.size === 1 ? `${KEY_BY_ID.get(id)?.label} · id ${id}` : `${state.selected.size} keys`;
-    const actEl = $("slider-act"); actEl.min = L.actuation_min; actEl.max = L.actuation_max; actEl.value = rt.act;
-    $("val-act").textContent = `${(rt.act / 100).toFixed(2)} mm`;
+    $("lbl-act-scope").textContent = state.selected.size === 0
+      ? (state.lang === "ru" ? "Выбраны: все 82 клавиши" : "Selected: all 82 keys")
+      : state.selected.size === 1
+        ? `${state.lang === "ru" ? "Выбрана" : "Selected"}: ${KEY_BY_ID.get(id)?.label}`
+        : `${state.lang === "ru" ? "Выбрано" : "Selected"}: ${state.selected.size}`;
+    const u = t("unit");
+    $("slider-act").min = L.actuation_min; $("slider-act").max = L.actuation_max; $("slider-act").value = rt.act;
+    $("val-act").textContent = `${(rt.act / 100).toFixed(2)} ${u}`;
     const rtOn = rt.press > 0 && rt.rel > 0;
     $("chk-rt").checked = rtOn;
-    const pr = $("slider-press"); pr.min = L.sens_min; pr.max = L.sens_max; pr.value = Math.max(L.sens_min, rt.press); pr.disabled = !rtOn;
-    const rl = $("slider-rel"); rl.min = L.sens_min; rl.max = L.sens_max; rl.value = Math.max(L.sens_min, rt.rel); rl.disabled = !rtOn;
-    $("val-press").textContent = rtOn ? `${(rt.press / 100).toFixed(2)} mm` : "—";
-    $("val-rel").textContent = rtOn ? `${(rt.rel / 100).toFixed(2)} mm` : "—";
+    $("slider-press").min = L.sens_min; $("slider-press").max = L.sens_max; $("slider-press").value = Math.max(L.sens_min, rt.press); $("slider-press").disabled = !rtOn;
+    $("slider-rel").min = L.sens_min; $("slider-rel").max = L.sens_max; $("slider-rel").value = Math.max(L.sens_min, rt.rel); $("slider-rel").disabled = !rtOn;
+    $("val-press").textContent = rtOn ? `${(rt.press / 100).toFixed(2)} ${u}` : "—";
+    $("val-rel").textContent = rtOn ? `${(rt.rel / 100).toFixed(2)} ${u}` : "—";
     $("chk-cont").checked = !!(rt.flags & 1);
     $("chk-bopt").checked = !!(rt.flags & 2);
     $("chk-ramp").checked = !!(rt.flags & 4);
     $("num-sw").value = rt.sw;
-    renderSwitchMonitor();
+    renderMonitor();
+  }
+
+  function renderLighting() {
+    const led = state.dump.led;
+    const fxId = led[0] === 0x14 ? CUSTOM_FX : led[0];
+    const grid = $("fx-grid"); grid.innerHTML = "";
+    for (const fx of EFFECTS) {
+      const b = document.createElement("button");
+      b.className = `fx-btn${fxId === fx.id ? " active" : ""}`;
+      b.textContent = state.lang === "ru" ? fx.ru : fx.en;
+      b.onclick = () => {
+        led[0] = fx.id;
+        state.dirty.led = true;
+        updateSaveButtons(); renderLighting(); renderBoardVisuals();
+      };
+      grid.appendChild(b);
+    }
+    const def = EFFECTS.find(e => e.id === fxId) || EFFECTS[1];
+    $("slider-br").value = clamp(led[9] || 5, 1, 5);
+    $("val-br").textContent = `${clamp(led[9] || 5, 1, 5)} / 5`;
+    $("row-led-spd").classList.toggle("hidden", !def.speed);
+    $("slider-spd").value = clamp(led[10] || 3, 1, 5);
+    $("val-spd").textContent = `${clamp(led[10] || 3, 1, 5)} / 5`;
+    $("led-dir").querySelectorAll("button").forEach(b => b.classList.toggle("active", +b.dataset.dir === (led[11] ? 1 : 0)));
+    $("chk-rainbow").checked = state.ledLocalRainbow;
+    $("led-color").value = rgbToHex(...state.ledLocalColor);
+    $("sel-color-order").value = state.colorOrder;
+
+    const sw = $("brush-swatches"); sw.innerHTML = "";
+    for (const hex of SWATCHES) {
+      const d = document.createElement("button");
+      d.className = "swatch";
+      d.style.background = hex;
+      d.title = hex === "#000000" ? (state.lang === "ru" ? "Выкл (чёрный)" : "Off (black)") : hex;
+      d.onclick = () => {
+        state.brushRgb = hexToRgb(hex);
+        $("brush-color").value = hex;
+        $("brush-hex").value = hex;
+      };
+      sw.appendChild(d);
+    }
   }
 
   function renderKeymap() {
@@ -704,11 +733,11 @@
     $("km-fn-warn").classList.toggle("hidden", state.kmLayer !== "fn");
     const id = primaryKeyId();
     const cur = decodeBinding(buf, id);
-    $("km-current").textContent = `${KEY_BY_ID.get(id)?.label || "?"} → ${bindingLabel(cur) || (state.lang === "ru" ? "По умолчанию" : "Default")}`;
+    $("km-current").textContent = `${KEY_BY_ID.get(id)?.label || "?"} → ${bindingLabel(cur) || t("defLbl")}`;
     $("btn-km-swap").disabled = state.selected.size !== 2;
 
     const modHost = $("km-mods");
-    modHost.innerHTML = `<span class="field-lbl">${t("combine")}</span>`;
+    modHost.innerHTML = `<span class="muted">${state.lang === "ru" ? "Модификаторы:" : "Mods:"}</span>`;
     for (const [label, bit] of MOD_MASKS) {
       const btn = document.createElement("button");
       btn.className = `chip${state.kmMods & bit ? " active" : ""}`;
@@ -718,14 +747,10 @@
     }
 
     const q = $("km-search").value.trim().toLowerCase();
-    const picker = $("km-picker");
-    picker.innerHTML = "";
-    const sections = [
-      ["Keys", SINGLE_HID, "key"],
-      ["Media", MEDIA_KEYS, "media"],
-      ["Mouse", MOUSE_KEYS, "mouse"],
-      ["Wheel", WHEEL_KEYS, "wheel"],
-    ];
+    const picker = $("km-picker"); picker.innerHTML = "";
+    const sections = state.lang === "ru"
+      ? [["Клавиши", SINGLE_HID, "key"],["Медиа", MEDIA_KEYS, "media"],["Мышь", MOUSE_KEYS, "mouse"],["Колесо", WHEEL_KEYS, "wheel"]]
+      : [["Keys", SINGLE_HID, "key"],["Media", MEDIA_KEYS, "media"],["Mouse", MOUSE_KEYS, "mouse"],["Wheel", WHEEL_KEYS, "wheel"]];
     for (const [name, list, kind] of sections) {
       const filt = list.filter(([l]) => !q || l.toLowerCase().includes(q));
       if (!filt.length) continue;
@@ -744,12 +769,11 @@
             : { type: "wheel", dir: code };
           for (const tid of getSelectedIds()) setBinding(targetBuf, tid, bind);
           state.dirty[state.kmLayer === "fn" ? "fn" : "keys"] = true;
-          updateSaveButtons(); renderKeymap(); renderBoardVisuals(performance.now()/1000);
+          updateSaveButtons(); renderKeymap(); renderBoardVisuals();
         };
         row.appendChild(b);
       }
-      g.appendChild(row);
-      picker.appendChild(g);
+      g.appendChild(row); picker.appendChild(g);
     }
   }
 
@@ -798,26 +822,26 @@
     const entries = listAdvancedEntries();
     $("adv-count").textContent = `${entries.length} / ${MAX_ADV}`;
     const ed = $("adv-editor");
-    const keyOpts = (sel) => KEYS.filter(k => k.hid !== 0).map(k => `<option value="${k.id}"${k.id === sel ? " selected" : ""}>${k.label} (${k.id})</option>`).join("");
+    const keyOpts = (sel) => KEYS.filter(k => k.hid !== 0).map(k => `<option value="${k.id}"${k.id === sel ? " selected" : ""}>${k.label}</option>`).join("");
     const hidOpts = (sel) => `<option value="0">—</option>` + SINGLE_HID.map(([l,c]) => `<option value="${c}"${c === sel ? " selected" : ""}>${l}</option>`).join("");
 
     if (state.advMode === "socd" || state.advMode === "rs") {
       const isSocd = state.advMode === "socd";
+      const modes = state.lang === "ru"
+        ? [[3,"Последняя нажатая"],[1,"Приоритет 1-й"],[2,"Приоритет 2-й"],[4,"Нейтрально"]]
+        : [[3,"Last input wins"],[1,"Key 1 priority"],[2,"Key 2 priority"],[4,"Neutral"]];
       ed.innerHTML = `
-        <div class="inline-row wrap mt4">
-          <label class="field-lbl">Key 1</label><select id="adv-k1" class="input">${keyOpts(state.advPair1)}</select>
-          <label class="field-lbl">Key 2</label><select id="adv-k2" class="input">${keyOpts(state.advPair2)}</select>
+        <div class="row wrap gap8 mb8">
+          <label class="muted">1:</label><select id="adv-k1" class="inp">${keyOpts(state.advPair1)}</select>
+          <label class="muted">2:</label><select id="adv-k2" class="inp">${keyOpts(state.advPair2)}</select>
         </div>
-        ${isSocd ? `<div class="stack-toggles mt10">
-          ${[[3,"Last input wins"],[1,"Key 1 priority"],[2,"Key 2 priority"],[4,"Neutral"]].map(([v,lbl]) =>
-            `<label class="check-inline"><input type="radio" name="socdm" value="${v}"${state.advSocdMode===v?" checked":""}/><span>${lbl}</span></label>`).join("")}
-        </div>` : `<p class="hint mt8">Monitors both keys and outputs whichever is pressed deeper.</p>`}
-        <button class="btn btn-solid mt10" id="btn-adv-add">${t("addPair")}</button>`;
+        ${isSocd ? `<div class="col gap6 mb10">${modes.map(([v,lbl]) => `<label class="chk"><input type="radio" name="socdm" value="${v}"${state.advSocdMode===v?" checked":""}/><span>${lbl}</span></label>`).join("")}</div>` : `<p class="hint mb10">${state.lang==="ru"?"Срабатывает клавиша, которая нажата глубже.":"Outputs whichever key is pressed deeper."}</p>`}
+        <button class="btn btn-blue" id="btn-adv-add">${t("addPair")}</button>`;
       $("adv-k1").onchange = e => state.advPair1 = +e.target.value;
       $("adv-k2").onchange = e => state.advPair2 = +e.target.value;
       if (isSocd) ed.querySelectorAll('input[name="socdm"]').forEach(r => r.onchange = () => state.advSocdMode = +r.value);
       $("btn-adv-add").onclick = () => {
-        if (state.advPair1 === state.advPair2) return showToast("Pick two different keys", true);
+        if (state.advPair1 === state.advPair2) return showToast(state.lang==="ru"?"Выберите две разные клавиши":"Pick two different keys", true);
         clearAdvancedFor([state.advPair1, state.advPair2]);
         const h1 = KEY_BY_ID.get(state.advPair1)?.hid || 0, h2 = KEY_BY_ID.get(state.advPair2)?.hid || 0;
         const bind = isSocd ? { type: "socd", mode: state.advSocdMode, key1: h1, key2: h2 } : { type: "rs", key1: h1, key2: h2 };
@@ -828,16 +852,13 @@
       };
     } else if (state.advMode === "dks") {
       ed.innerHTML = `
-        <div class="inline-row"><label class="field-lbl">Key</label><select id="dks-phys" class="input">${keyOpts(state.advDksKey)}</select></div>
-        <div class="inline-row wrap mt8">${["↓ Press","Bottom","↑ Lift","Release"].map((s,i)=>`<label class="sub">${s}<br><input type="number" step="0.1" min="0.1" max="3.4" value="${(state.advDks.points[i]/10).toFixed(1)}" class="input mono w64 dks-pt" data-i="${i}"/></label>`).join("")}</div>
-        <table class="dks-table"><thead><tr><th>Key</th><th>↓</th><th>Bot</th><th>↑</th><th>Rel</th></tr></thead><tbody>
-        ${[0,1,2,3].map(m => `<tr><td><select class="input dks-k" data-m="${m}">${hidOpts(state.advDks.keys[m])}</select></td>
-          ${[0,1,2,3].map(j => {
-            const v = state.advDks.actions[m][j];
-            return `<td><button class="dks-cell ${v===1?"tap":v===2?"hold":""}" data-m="${m}" data-j="${j}">${v===1?"TAP":v===2?"HOLD":"—"}</button></td>`;
-          }).join("")}</tr>`).join("")}
+        <div class="row mb8"><label class="muted">${state.lang==="ru"?"Клавиша:":"Key:"}</label><select id="dks-phys" class="inp">${keyOpts(state.advDksKey)}</select></div>
+        <div class="row wrap gap8 mb8">${["↓","Дно","↑","Выход"].map((s,i)=>`<label class="muted">${s}<br><input type="number" step="0.1" min="0.1" max="3.4" value="${(state.advDks.points[i]/10).toFixed(1)}" class="inp num-sm dks-pt" data-i="${i}"/></label>`).join("")}</div>
+        <table class="dks-table"><thead><tr><th></th><th>↓</th><th>Дно</th><th>↑</th><th>Выход</th></tr></thead><tbody>
+        ${[0,1,2,3].map(m => `<tr><td><select class="inp dks-k" data-m="${m}">${hidOpts(state.advDks.keys[m])}</select></td>
+          ${[0,1,2,3].map(j => { const v = state.advDks.actions[m][j]; return `<td><button class="dks-cell ${v===1?"tap":v===2?"hold":""}" data-m="${m}" data-j="${j}">${v===1?"TAP":v===2?"HOLD":"—"}</button></td>`; }).join("")}</tr>`).join("")}
         </tbody></table>
-        <button class="btn btn-solid mt10" id="btn-adv-add">${t("addDks")}</button>`;
+        <button class="btn btn-blue mt10" id="btn-adv-add">${t("addDks")}</button>`;
       $("dks-phys").onchange = e => state.advDksKey = +e.target.value;
       ed.querySelectorAll(".dks-pt").forEach(i => i.onchange = () => state.advDks.points[+i.dataset.i] = clamp(Math.round(+i.value * 10), 1, 34));
       ed.querySelectorAll(".dks-k").forEach(s => s.onchange = () => state.advDks.keys[+s.dataset.m] = +s.value);
@@ -850,11 +871,8 @@
       $("btn-adv-add").onclick = () => {
         clearAdvancedFor([state.advDksKey]);
         let slot = 0;
-        for (let s = 1; s < 64; s++) {
-          const o = s * 16;
-          if (!state.dump.dks.slice(o, o + 4).some(v => v !== 0)) { slot = s; break; }
-        }
-        if (!slot) return showToast("All DKS slots used", true);
+        for (let s = 1; s < 64; s++) { const o = s * 16; if (!state.dump.dks.slice(o, o + 4).some(v => v !== 0)) { slot = s; break; } }
+        if (!slot) return showToast("DKS limit reached", true);
         const o = slot * 16;
         for (let i = 0; i < 16; i++) state.dump.dks[o + i] = 0;
         state.advDks.points.forEach((pt, i) => state.dump.dks[o + i] = clamp(pt, 1, 34));
@@ -873,12 +891,12 @@
       };
     } else if (state.advMode === "mt") {
       ed.innerHTML = `
-        <div class="inline-row wrap"><label class="field-lbl">Key</label><select id="mt-phys" class="input">${keyOpts(state.advMtKey)}</select>
-        <label class="field-lbl">Hold</label><select id="mt-hold" class="input">${hidOpts(state.advMtHold)}</select>
-        <label class="field-lbl">Tap</label><select id="mt-tap" class="input">${hidOpts(state.advMtTap)}</select></div>
-        <div class="control-row mt10"><div class="control-meta"><label>Hold delay</label><span class="val mono" id="mt-ms-v">${state.advMtMs} ms</span></div>
+        <div class="row wrap gap8 mb8"><select id="mt-phys" class="inp">${keyOpts(state.advMtKey)}</select>
+        <span class="muted">Hold:</span><select id="mt-hold" class="inp">${hidOpts(state.advMtHold)}</select>
+        <span class="muted">Tap:</span><select id="mt-tap" class="inp">${hidOpts(state.advMtTap)}</select></div>
+        <div class="field"><div class="field-top"><label>${state.lang==="ru"?"Удержание":"Hold delay"}</label><strong id="mt-ms-v">${state.advMtMs} ms</strong></div>
         <input type="range" id="mt-ms" min="10" max="1000" step="10" value="${state.advMtMs}" /></div>
-        <button class="btn btn-solid mt8" id="btn-adv-add">${t("addMt")}</button>`;
+        <button class="btn btn-blue" id="btn-adv-add">${t("addMt")}</button>`;
       $("mt-phys").onchange = e => state.advMtKey = +e.target.value;
       $("mt-hold").onchange = e => state.advMtHold = +e.target.value;
       $("mt-tap").onchange = e => state.advMtTap = +e.target.value;
@@ -890,9 +908,9 @@
       };
     } else {
       ed.innerHTML = `
-        <div class="inline-row wrap"><label class="field-lbl">Key</label><select id="tgl-phys" class="input">${keyOpts(state.advTglKey)}</select>
-        <label class="field-lbl">Output</label><select id="tgl-code" class="input">${hidOpts(state.advTglCode)}</select></div>
-        <button class="btn btn-solid mt10" id="btn-adv-add">${t("addTgl")}</button>`;
+        <div class="row wrap gap8 mb10"><select id="tgl-phys" class="inp">${keyOpts(state.advTglKey)}</select>
+        <span class="muted">→</span><select id="tgl-code" class="inp">${hidOpts(state.advTglCode)}</select></div>
+        <button class="btn btn-blue" id="btn-adv-add">${t("addTgl")}</button>`;
       $("tgl-phys").onchange = e => state.advTglKey = +e.target.value;
       $("tgl-code").onchange = e => state.advTglCode = +e.target.value;
       $("btn-adv-add").onclick = () => {
@@ -903,18 +921,17 @@
     }
 
     const list = $("adv-list");
-    list.innerHTML = entries.length ? "" : `<div class="sub">${state.lang==="ru"?"Пока нет привязок.":"No advanced bindings."}</div>`;
+    list.innerHTML = entries.length ? "" : `<div class="muted">${state.lang==="ru"?"Пока нет привязок.":"No bindings yet."}</div>`;
     for (const e of entries) {
       const row = document.createElement("div"); row.className = "list-item";
       const kStr = e.ids.map(i => KEY_BY_ID.get(i)?.label || i).join(" ↔ ");
-      const desc = e.b.type === "socd" ? `SOCD mode ${e.b.mode}` : e.b.type === "rs" ? "Rappy Snappy"
-        : e.b.type === "dks" ? `DKS slot ${e.b.slot}` : e.b.type === "mt" ? `MT ${HID_NAMES.get(e.b.hold)||""}/${HID_NAMES.get(e.b.tap)||""} ${e.b.ms}ms`
+      const desc = e.b.type === "socd" ? `SOCD (${e.b.mode})` : e.b.type === "rs" ? "Rappy Snappy"
+        : e.b.type === "dks" ? `DKS #${e.b.slot}` : e.b.type === "mt" ? `MT ${HID_NAMES.get(e.b.hold)||""}/${HID_NAMES.get(e.b.tap)||""} ${e.b.ms}ms`
         : `TGL ${HID_NAMES.get(e.b.code)||""}`;
-      row.innerHTML = `<div><strong>${kStr}</strong> <span class="meta mono">${desc}</span></div>`;
-      const del = document.createElement("button"); del.className = "chip"; del.textContent = t("remove");
+      row.innerHTML = `<span><strong>${kStr}</strong> · <span class="muted">${desc}</span></span>`;
+      const del = document.createElement("button"); del.className = "btn btn-sm"; del.textContent = t("remove");
       del.onclick = () => { clearAdvancedFor(e.ids); state.dirty.keys = true; state.dirty.dks = true; updateSaveButtons(); renderAdvanced(); renderBoardVisuals(); };
-      row.appendChild(del);
-      list.appendChild(row);
+      row.appendChild(del); list.appendChild(row);
     }
   }
 
@@ -922,17 +939,16 @@
     const info = decodeInfo(state.dump.info);
     const cap = Math.min(info.macroCap || MACRO_REGION, MACRO_REGION);
     const used = macroBytesUsed(state.macros);
-    $("mac-mem-fill").style.width = `${clamp(used / cap, 0, 1) * 100}%`;
-    $("mac-mem-text").textContent = `${used} / ${cap} B · ${state.macros.length}/${MACRO_MAX}`;
+    $("mac-mem-text").textContent = `${used} / ${cap} ${state.lang==="ru"?"Б":"B"} · ${state.macros.length}/${MACRO_MAX}`;
 
     const list = $("mac-list"); list.innerHTML = "";
     state.macros.forEach((m, i) => {
       const name = state.macroNames[i] || `Macro #${i+1}`;
       const row = document.createElement("div");
       row.className = `list-item${state.macSel === i ? " active" : ""}`;
-      row.innerHTML = `<span style="cursor:pointer;flex:1">M${i+1} · ${name} <span class="meta mono">(${m.length})</span></span>`;
+      row.innerHTML = `<span style="cursor:pointer;flex:1"><strong>M${i+1}</strong> ${name} <span class="muted">(${m.length})</span></span>`;
       row.firstChild.onclick = () => { state.macSel = i; renderMacros(); };
-      const del = document.createElement("button"); del.className = "chip"; del.textContent = "×";
+      const del = document.createElement("button"); del.className = "btn btn-sm"; del.textContent = "×";
       del.onclick = () => {
         state.macros.splice(i, 1); state.macroNames.splice(i, 1);
         for (const k of KEYS) {
@@ -945,17 +961,15 @@
         if (state.macSel >= state.macros.length) state.macSel = Math.max(0, state.macros.length - 1);
         state.dirty.macros = true; state.dirty.keys = true; updateSaveButtons(); renderMacros();
       };
-      row.appendChild(del);
-      list.appendChild(row);
+      row.appendChild(del); list.appendChild(row);
     });
 
     const cur = state.macros[state.macSel];
     $("mac-name-input").value = state.macroNames[state.macSel] || "";
     $("btn-mac-rec").textContent = state.macRec ? t("stopRec") : t("rec");
     $("btn-mac-rec").classList.toggle("btn-danger", state.macRec);
-    const sel = $("mac-add-code");
     const isM = $("mac-add-mouse").checked;
-    sel.innerHTML = (isM ? MOUSE_KEYS : SINGLE_HID).map(([l,c]) => `<option value="${c}">${l}</option>`).join("");
+    $("mac-add-code").innerHTML = (isM ? MOUSE_KEYS : SINGLE_HID).map(([l,c]) => `<option value="${c}">${l}</option>`).join("");
     $("mac-bind-rep").classList.toggle("hidden", $("mac-bind-mode").value !== "1");
 
     const evHost = $("mac-events"); evHost.innerHTML = "";
@@ -964,93 +978,67 @@
         const lbl = e.mouse ? (MOUSE_NAMES.get(e.code) || `Btn${e.code}`) : (HID_NAMES.get(e.code) || hex2(e.code));
         const row = document.createElement("div"); row.className = "list-item";
         row.innerHTML = `<span class="mono">${idx} ${e.down?"↓":"↑"} <b>${lbl}</b></span>`;
-        const right = document.createElement("div"); right.className = "inline-row";
-        const dIn = document.createElement("input"); dIn.type = "number"; dIn.value = e.delay; dIn.className = "input mono w64";
+        const right = document.createElement("div"); right.className = "row gap4";
+        const dIn = document.createElement("input"); dIn.type = "number"; dIn.value = e.delay; dIn.className = "inp num-sm";
         dIn.onchange = () => { e.delay = clamp(+dIn.value, 0, 65535); state.dirty.macros = true; updateSaveButtons(); };
-        const rm = document.createElement("button"); rm.className = "chip"; rm.textContent = "×";
+        const rm = document.createElement("button"); rm.className = "btn btn-sm"; rm.textContent = "×";
         rm.onclick = () => { cur.splice(idx, 1); state.dirty.macros = true; updateSaveButtons(); renderMacros(); };
         right.append(dIn, rm); row.appendChild(right); evHost.appendChild(row);
       });
     }
   }
 
-  function renderLighting() {
-    const led = state.dump.led;
-    const fxId = led[0] === 0x14 ? CUSTOM_FX : led[0];
-    const grid = $("fx-grid"); grid.innerHTML = "";
-    for (const fx of EFFECTS) {
-      const b = document.createElement("button");
-      b.className = `fx-btn${fxId === fx.id ? " active" : ""}`;
-      b.textContent = state.lang === "ru" ? fx.ru : fx.en;
-      b.onclick = () => {
-        led[0] = fx.id;
-        state.brushOn = fx.id === CUSTOM_FX;
-        state.dirty.led = true;
-        updateSaveButtons(); renderLighting();
-      };
-      grid.appendChild(b);
-    }
-    const def = EFFECTS.find(e => e.id === fxId) || EFFECTS[1];
-    $("slider-br").value = clamp(led[9] || 5, 1, 5);
-    $("val-br").textContent = `${clamp(led[9] || 5, 1, 5)} / 5`;
-    $("row-led-spd").classList.toggle("hidden", !def.speed);
-    $("slider-spd").value = clamp(led[10] || 3, 1, 5);
-    $("val-spd").textContent = `${clamp(led[10] || 3, 1, 5)} / 5`;
-    $("led-dir").querySelectorAll("button").forEach(b => b.classList.toggle("active", +b.dataset.dir === (led[11] ? 1 : 0)));
-    $("chk-rainbow").checked = state.ledLocalRainbow;
-    $("led-color").value = rgbToHex(...state.ledLocalColor);
-    $("btn-brush").textContent = state.brushOn ? t("brushOn") : t("brushOff");
-    $("btn-brush").classList.toggle("btn-primary", state.brushOn);
-    $("btn-brush").classList.toggle("dirty", state.brushOn);
-
-    const sw = $("brush-swatches"); sw.innerHTML = "";
-    for (const hex of ["#E85A1A","#1A1A18","#F8F7F4","#1E9E5A","#2563EB","#D97706","#9333EA","#0891B2"]) {
-      const d = document.createElement("button"); d.className = "swatch"; d.style.background = hex;
-      d.onclick = () => { state.brushRgb = hexToRgb(hex); $("brush-color").value = hex; $("brush-hex").value = hex; };
-      sw.appendChild(d);
-    }
-  }
-
   function renderCalibration() {
+    const uncal = KEYS.filter(k => state.sensors.has(k.id) && !state.sensors.get(k.id).calibrated);
     const calCnt = KEYS.filter(k => state.sensors.get(k.id)?.calibrated).length;
-    $("cal-summary").textContent = `${calCnt} / 82 ${state.lang==="ru"?"откалибровано":"calibrated"}`;
+    $("cal-summary").textContent = state.sensors.size === 0
+      ? (state.lang === "ru" ? "Нажмите «Начать калибровку», чтобы проверить все 82 клавиши." : "Press Start calibration to scan all 82 keys.")
+      : `${calCnt} / 82 ${state.lang === "ru" ? "откалибровано" : "calibrated"}`;
+
+    const unEl = $("cal-uncal-list");
+    if (uncal.length > 0) {
+      unEl.classList.remove("hidden");
+      unEl.textContent = `${state.lang === "ru" ? "Не откалиброваны:" : "Not calibrated:"} ${uncal.map(k => k.label).join(", ")}`;
+    } else unEl.classList.add("hidden");
+
     const btn = $("btn-cal-toggle");
     btn.textContent = state.streamMode === "calib" ? t("calFinish") : t("calStart");
-    btn.classList.toggle("btn-primary", state.streamMode === "calib");
-    btn.classList.toggle("dirty", state.streamMode === "calib");
-    btn.classList.toggle("btn-solid", state.streamMode !== "calib");
+    btn.className = state.streamMode === "calib" ? "btn btn-danger" : "btn btn-blue";
+
     const id = primaryKeyId();
     const s = state.sensors.get(id);
-    $("cal-key-title").textContent = `${KEY_BY_ID.get(id)?.label || "?"} · id ${id}`;
-    $("cal-packets").textContent = `${state.calPackets} packets`;
-    $("cal-st").textContent = !s ? "—" : s.calibrated ? t("calibrated") : t("uncalibrated");
+    $("cal-key-title").textContent = `${state.lang === "ru" ? "Клавиша" : "Key"} ${KEY_BY_ID.get(id)?.label || "?"}`;
+    $("cal-packets").textContent = state.calPackets ? `${state.calPackets} pkt` : "";
+    $("cal-st").textContent = !s ? "—" : s.calibrated ? t("calOk") : t("calUn");
+    $("cal-trv").textContent = s ? `${displayTravelMm(s).toFixed(2)} / ${(s.stroke_dmm/10).toFixed(1)}` : "—";
     $("cal-rest").textContent = s ? s.rest_adc : "—";
-    $("cal-bot").textContent = s ? `${s.bottom_adc} (f=${s.bottom_flag?1:0})` : "—";
+    $("cal-bot").textContent = s ? s.bottom_adc : "—";
     $("cal-live").textContent = s ? s.live_adc : "—";
-    $("cal-trv").textContent = s ? `${(s.travel/100).toFixed(2)} / ${(s.stroke_dmm/10).toFixed(1)} mm` : "—";
     $("cal-drift").textContent = s ? `${s.rest_adc - s.live_adc >= 0 ? "+" : ""}${s.rest_adc - s.live_adc}` : "—";
   }
 
   function renderProfiles() {
-    const pl = $("prof-list"); pl.innerHTML = state.profiles.length ? "" : `<div class="sub">${state.lang==="ru"?"Нет сохранённых профилей.":"No saved profiles yet."}</div>`;
+    const pl = $("prof-list");
+    pl.innerHTML = state.profiles.length ? "" : `<div class="muted">${state.lang==="ru"?"Профилей пока нет.":"No saved profiles yet."}</div>`;
     for (const p of state.profiles) {
       const r = document.createElement("div"); r.className = "list-item";
-      r.innerHTML = `<div><strong>${p.name}</strong><div class="meta">${p.created_at || ""}</div></div>`;
-      const act = document.createElement("div"); act.className = "inline-row";
-      const ap = document.createElement("button"); ap.className = "btn btn-solid"; ap.textContent = t("apply");
+      r.innerHTML = `<div><strong>${p.name}</strong><div class="muted">${p.created_at || ""}</div></div>`;
+      const act = document.createElement("div"); act.className = "row gap4";
+      const ap = document.createElement("button"); ap.className = "btn btn-blue btn-sm"; ap.textContent = t("apply");
       ap.onclick = () => post({ cmd: "apply_profile", name: p.name });
-      const ex = document.createElement("button"); ex.className = "chip"; ex.textContent = "JSON";
+      const ex = document.createElement("button"); ex.className = "btn btn-sm"; ex.textContent = "JSON";
       ex.onclick = () => post({ cmd: "export_profile", name: p.name });
-      const dl = document.createElement("button"); dl.className = "chip"; dl.textContent = "×";
+      const dl = document.createElement("button"); dl.className = "btn btn-sm"; dl.textContent = "×";
       dl.onclick = () => post({ cmd: "delete_profile", name: p.name });
       act.append(ap, ex, dl); r.appendChild(act); pl.appendChild(r);
     }
 
-    const bl = $("bkp-list"); bl.innerHTML = state.backups.length ? "" : `<div class="sub">${state.lang==="ru"?"Создаются автоматически при подключении и сбросе.":"Created automatically on connect and resets."}</div>`;
+    const bl = $("bkp-list");
+    bl.innerHTML = state.backups.length ? "" : `<div class="muted">${state.lang==="ru"?"Создаются автоматически при подключении и сбросах.":"Created automatically on connect and resets."}</div>`;
     for (const b of state.backups) {
       const r = document.createElement("div"); r.className = "list-item";
-      r.innerHTML = `<div><strong>${b.label}</strong><div class="meta">${b.created_at || ""}</div></div>`;
-      const rs = document.createElement("button"); rs.className = "chip"; rs.textContent = t("restore");
+      r.innerHTML = `<div><strong>${b.label}</strong><div class="muted">${b.created_at || ""}</div></div>`;
+      const rs = document.createElement("button"); rs.className = "btn btn-sm"; rs.textContent = t("restore");
       rs.onclick = () => post({ cmd: "restore_backup", path: b.path });
       r.appendChild(rs); bl.appendChild(r);
     }
@@ -1060,11 +1048,11 @@
     const s = state.dump.settings;
     $("poll-rates").querySelectorAll("button").forEach(b => b.classList.toggle("active", +b.dataset.poll === s[5]));
     $("slider-sleep").value = s[3];
-    $("val-sleep").textContent = s[3] === 0 ? "Off" : `${s[3]} min`;
+    $("val-sleep").textContent = s[3] === 0 ? (state.lang==="ru"?"Выкл":"Off") : `${s[3]} ${state.lang==="ru"?"мин":"min"}`;
     $("slider-dz-top").value = s[8];
-    $("val-dz-top").textContent = `${(s[8]/100).toFixed(2)} mm`;
+    $("val-dz-top").textContent = `${(s[8]/100).toFixed(2)} ${t("unit")}`;
     $("slider-dz-bot").value = s[9];
-    $("val-dz-bot").textContent = `${(s[9]/100).toFixed(2)} mm`;
+    $("val-dz-bot").textContent = `${(s[9]/100).toFixed(2)} ${t("unit")}`;
     $("chk-stab").checked = s[11] === 1;
     $("chk-adap").checked = s[14] === 1;
     $("chk-wake").checked = s[15] === 1;
@@ -1077,11 +1065,11 @@
 
     const info = decodeInfo(state.dump.info);
     $("diag-info").textContent = state.meta
-      ? `${hex2(state.meta.vid>>8)}${hex2(state.meta.vid&0xFF)}:${hex2(state.meta.pid>>8)}${hex2(state.meta.pid&0xFF)} · ${state.meta.usb_manufacturer}/${state.meta.usb_product} · FW v${info.fw} · macroCap ${info.macroCap}B · 0xFF67=${state.meta.has_bulk_ff67} (tftFrames=${info.tftFrames})`
+      ? `${hex2(state.meta.vid>>8)}${hex2(state.meta.vid&0xFF)}:${hex2(state.meta.pid>>8)}${hex2(state.meta.pid&0xFF)} · FW v${info.fw} · macroCap ${info.macroCap}B · tftFrames=${info.tftFrames}`
       : "—";
 
     const regHost = $("diag-regions"); regHost.innerHTML = "";
-    for (const [key, label] of [["info","0x10 info"],["settings","0x11 set"],["keys","0x12 keys"],["led","0x13 led"],["colors","0x14 rgb"],["macros","0x15 mac"],["fn_layer","0x16 fn"],["rt","0x17 rt"],["dks","0x18 dks"],["music","0x32 mus"]]) {
+    for (const [key, label] of [["info","info"],["settings","settings"],["keys","keys"],["led","led"],["colors","colors"],["macros","macros"],["fn_layer","fn"],["rt","rt"],["dks","dks"]]) {
       const b = document.createElement("button");
       b.className = `chip${state.diagRegion === key ? " active" : ""}`;
       b.textContent = label;
@@ -1090,86 +1078,104 @@
     }
     const bytes = state.dump[state.diagRegion] || [];
     let hex = "";
-    for (let i = 0; i < Math.min(bytes.length, 512); i += 16) {
-      const slice = bytes.slice(i, i + 16);
-      const h = slice.map(hex2).join(" ").padEnd(47, " ");
-      const a = slice.map(x => x >= 32 && x <= 126 ? String.fromCharCode(x) : ".").join("");
-      hex += `${i.toString(16).toUpperCase().padStart(4,"0")}  ${h}  ${a}\n`;
+    for (let i = 0; i < Math.min(bytes.length, 256); i += 16) {
+      const sl = bytes.slice(i, i + 16);
+      hex += `${i.toString(16).toUpperCase().padStart(4,"0")}  ${sl.map(hex2).join(" ")}\n`;
     }
     $("diag-hex").textContent = hex || "(empty)";
-    $("raw-log").textContent = state.rawLog.slice(0, 8).join("\n");
+    $("raw-log").textContent = state.rawLog.slice(0, 6).join("\n");
   }
 
   function applyLocalization() {
     document.querySelectorAll("#lang-toggle button").forEach(b => b.classList.toggle("active", b.dataset.lang === state.lang));
     document.querySelectorAll("#nav-tabs .tab").forEach(b => b.textContent = t("tabs")[b.dataset.tab]);
-    const textMap = {
-      "grp-all":"all","grp-arrows":"arrows","grp-alphas":"alphas","grp-mods":"mods","grp-nav":"nav","grp-clear":"clear",
-      "lbl-act-title":"actTitle","lbl-act-point":"actPoint","lbl-rt-on":"rtOn","lbl-rt-link":"rtLink",
-      "lbl-rt-press":"rtPress","lbl-rt-rel":"rtRel","lbl-cont":"cont","lbl-bopt":"bopt",
+    const map = {
+      "btn-reload":"reload","grp-all":"all","grp-arrows":"arrows","grp-alphas":"alphas","grp-mods":"mods","grp-nav":"nav","grp-clear":"clear",
+      "lbl-act-title":"actTitle","lbl-act-point":"actPoint","lbl-rt-on":"rtOn","lbl-rt-link":"rtLink","lbl-rt-press":"rtPress","lbl-rt-rel":"rtRel","lbl-cont":"cont","lbl-bopt":"bopt",
       "lbl-monitor-title":"monTitle","lbl-monitor-sub":"monSub",
-      "lbl-km-title":"kmTitle","km-base":"base","km-fn":"fn","btn-km-swap":"swap2","btn-km-reset-key":"resetKey","btn-km-reset-layer":"resetLayer",
+      "lbl-led-fx":"ledFx","lbl-led-br":"ledBr","lbl-led-spd":"ledSpd","lbl-led-rb":"ledRb","lbl-fx-col":"fxCol",
+      "lbl-perkey":"perKey","lbl-perkey-sub":"perKeySub","lbl-fill":"fill","fill-all":"all","fill-arrows":"arrows","fill-mods":"mods","fill-off":"fillOff",
+      "lbl-grad":"grad","btn-grad-apply":"apply","lbl-order":"order","btn-rgb-test":"rgbTest","lbl-rgb-help":"rgbHelp",
+      "lbl-km-title":"kmTitle","km-base":"base","km-fn":"fn","btn-km-swap":"swap2","btn-km-reset-key":"resetKey","btn-km-reset-layer":"resetLayer","km-fn-warn":"fnWarn",
+      "lbl-mac-title":"macTitle","lbl-mac-list":"macList","btn-mac-new":"macNew","lbl-mac-name":"macName","btn-mac-clear":"macClear",
+      "lbl-mac-add":"macAdd","lbl-mac-mouse":"mouse","btn-mac-add":"macAddBtn","lbl-mac-norm":"macNorm","btn-mac-norm":"apply","lbl-mac-bind":"macBind","btn-mac-bind":"macBindBtn","lbl-mac-steps":"macSteps",
+      "mac-mode-0":"m0","mac-mode-1":"m1","mac-mode-2":"m2",
       "lbl-adv-title":"advTitle","lbl-adv-list":"advList",
-      "lbl-mac-title":"macTitle","lbl-mac-list":"macList","lbl-mac-name":"macName","lbl-mac-add":"macAdd","lbl-mac-mouse":"mouse","lbl-mac-norm":"macNorm","lbl-mac-bind":"macBind","lbl-mac-steps":"macSteps",
-      "lbl-led-fx":"ledFx","lbl-led-br":"ledBr","lbl-led-spd":"ledSpd","lbl-led-rb":"ledRb","lbl-perkey":"perKey","lbl-perkey-sub":"perKeySub",
-      "lbl-fill":"fill","lbl-grad":"grad","lbl-themes":"themes",
-      "lbl-cal-title":"calTitle","lbl-prof-title":"profTitle","lbl-bkp-title":"bkpTitle","btn-prof-save":"saveCur","btn-prof-import":"import","btn-prof-folder":"folder","btn-bkp-refresh":"refresh","btn-bkp-folder":"folder",
+      "lbl-cal-title":"calTitle","btn-cal-clear":"calClear","cal-hint":"calHint","lg-ok":"calOk","lg-un":"calUn","lg-dr":"calDr",
+      "cal-l-st":"calSt","cal-l-trv":"calTrv","cal-l-rest":"calRest","cal-l-bot":"calBot","cal-l-live":"calLive","cal-l-drift":"calDrift",
+      "lbl-prof-title":"profTitle","lbl-bkp-title":"bkpTitle","btn-prof-save":"saveCur","btn-prof-import":"imp","btn-prof-folder":"folder","btn-bkp-refresh":"refresh","btn-bkp-folder":"folder",
       "lbl-hw-title":"hwTitle","lbl-poll":"poll","lbl-sleep":"sleep","lbl-dz-top":"dzTop","lbl-dz-bot":"dzBot","lbl-stab":"stab","lbl-adap":"adap","lbl-wake":"wake","lbl-reset":"resetLbl",
+      "rst-keys":"rstKeys","rst-rgb":"rstRgb","rst-mac":"rstMac","rst-cal":"rstCal","rst-all":"rstAll",
       "lbl-app-title":"appTitle","lbl-autobkp":"autoBkp","lbl-tray":"tray","lbl-autostart":"autostart","lbl-autoupdate":"autoUpd",
       "btn-check-update":"checkUpd","lbl-diag-title":"diagTitle","btn-copy-report":"copyRep","btn-raw-send":"send",
-      "empty-title":"connecting","empty-desc":"connHint","btn-retry":"retry","btn-open-demo":"openDemo",
-      "led-quirk-note":"ledQuirk","cal-hint":"calHint","btn-cal-clear":"calClear","lg-ok":"lgOk","lg-un":"lgUn","lg-dr":"lgDr",
-      "cal-l-st":"calSt","cal-l-rest":"calRest","cal-l-bot":"calBot","cal-l-live":"calLive","cal-l-trv":"calTrv","cal-l-drift":"calDrift",
-      "btn-mac-new":"macNew","btn-mac-clear":"macClear","btn-mac-add":"macTap","btn-mac-norm":"apply","btn-mac-bind":"macBindBtn","btn-grad-apply":"apply",
+      "empty-title":"emptyTitle","empty-desc":"emptyDesc","btn-retry":"retry","btn-open-demo":"openDemo",
     };
-    for (const [id, key] of Object.entries(textMap)) {
-      const el = $(id);
-      if (el) el.textContent = t(key);
-    }
-    const kmSearch = $("km-search"); if (kmSearch) kmSearch.placeholder = t("kmFilter");
-    const profName = $("prof-name"); if (profName) profName.placeholder = t("profPh");
+    for (const [id, key] of Object.entries(map)) { const el = $(id); if (el) el.textContent = t(key); }
+    $("km-search").placeholder = t("kmFilter");
+    $("prof-name").placeholder = t("profPh");
   }
 
   function renderAll() {
     applyLocalization();
     $("empty-state").classList.toggle("hidden", state.connected);
-    const showBoard = state.connected && ["actuation","keymap","advanced","lighting","calibration"].includes(state.tab);
+    $("app-content").classList.toggle("hidden", !state.connected);
+    const showBoard = state.connected && ["actuation","lighting","keymap","advanced","calibration"].includes(state.tab);
     $("board-stage").classList.toggle("hidden", !showBoard);
-    $("panel-area").classList.toggle("hidden", !state.connected);
-
     document.querySelectorAll("#nav-tabs .tab").forEach(b => b.classList.toggle("active", b.dataset.tab === state.tab));
-    document.querySelectorAll(".tab-pane").forEach(p => p.classList.toggle("active", p.id === `pane-${state.tab}`));
+    document.querySelectorAll(".pane").forEach(p => p.classList.toggle("active", p.id === `pane-${state.tab}`));
 
-    const led = $("status-led"), stTxt = $("status-text");
+    const dot = $("status-dot"), st = $("status-text");
     if (state.connected && state.meta) {
       const info = decodeInfo(state.dump.info);
-      const poll = state.dump.settings[5] === 6 ? "8 kHz" : state.dump.settings[5] === 5 ? "4 kHz" : "1 kHz";
-      led.className = `led ${state.meta.is_demo ? "demo" : "online"}`;
-      const vidpid = `${state.meta.vid.toString(16).toUpperCase().padStart(4,"0")}:${state.meta.pid.toString(16).toUpperCase().padStart(4,"0")}`;
-      stTxt.textContent = state.meta.is_demo ? `DEMO · ${vidpid}` : `${vidpid} · v${info.fw} · ${poll}`;
+      const poll = state.dump.settings[5] === 6 ? "8000 Hz" : state.dump.settings[5] === 5 ? "4000 Hz" : "1000 Hz";
+      dot.className = `dot ${state.meta.is_demo ? "demo" : "online"}`;
+      st.textContent = state.meta.is_demo ? "DEMO" : `v${info.fw} · ${poll}`;
     } else {
-      led.className = "led";
-      stTxt.textContent = state.lang === "ru" ? "Подключение…" : "Connecting…";
+      dot.className = "dot";
+      st.textContent = state.lang === "ru" ? "Подключение…" : "Connecting…";
     }
 
     if (!state.connected || !state.dump) return;
-    renderBoardVisuals(performance.now() / 1000);
+    renderBoardVisuals();
     updateSaveButtons();
     if (state.tab === "actuation") renderActuation();
-    else if (state.tab === "keymap") renderKeymap();
-    else if (state.tab === "advanced") renderAdvanced();
-    else if (state.tab === "macros") renderMacros();
     else if (state.tab === "lighting") renderLighting();
+    else if (state.tab === "keymap") renderKeymap();
+    else if (state.tab === "macros") renderMacros();
+    else if (state.tab === "advanced") renderAdvanced();
     else if (state.tab === "calibration") renderCalibration();
     else if (state.tab === "profiles") renderProfiles();
     else if (state.tab === "system") renderSystem();
   }
 
-  // ---- Wire DOM controls ----
+  function convertColorsForWire(buf, order) {
+    const out = buf.slice();
+    for (let id = 0; id < 126; id++) {
+      const o = id * 4;
+      if (o + 4 > out.length) break;
+      if (out[o] === 0 && out[o+1] === 0 && out[o+2] === 0 && out[o+3] === 0) continue;
+      const w = toWire([out[o+1], out[o+2], out[o+3]], order);
+      out[o+1] = w[0]; out[o+2] = w[1]; out[o+3] = w[2];
+    }
+    return out;
+  }
+
+  function convertColorsFromWire(buf, order) {
+    const out = buf.slice();
+    for (let id = 0; id < 126; id++) {
+      const o = id * 4;
+      if (o + 4 > out.length) break;
+      const rgb = fromWire([out[o+1] || 0, out[o+2] || 0, out[o+3] || 0], order);
+      out[o+1] = rgb[0]; out[o+2] = rgb[1]; out[o+3] = rgb[2];
+    }
+    return out;
+  }
+
   function wireControls() {
     document.querySelectorAll("#nav-tabs .tab").forEach(b => b.onclick = () => {
       state.tab = b.dataset.tab;
       if (state.tab === "profiles") post({ cmd: "list_profiles" });
+      ensureStreamForTab();
       renderAll();
     });
     document.querySelectorAll("#lang-toggle button").forEach(b => b.onclick = () => {
@@ -1181,7 +1187,6 @@
     $("btn-retry").onclick = () => post({ cmd: "connect" });
     $("btn-open-demo").onclick = () => post({ cmd: "connect_demo" });
 
-    // Group select
     document.querySelectorAll("#group-bar .chip").forEach(b => b.onclick = () => {
       const g = b.dataset.group;
       state.selected.clear();
@@ -1189,85 +1194,120 @@
       renderAll();
     });
 
-    // Actuation presets
+    // Actuation
     document.querySelectorAll("#rt-presets .chip").forEach(b => b.onclick = () => {
       const presets = { fps:[10,8,8,1], cs2:[30,12,12,1], balanced:[120,20,20,1], typing:[180,0,0,0], safe:[240,0,0,0] };
       const [act, press, rel, flags] = presets[b.dataset.preset];
       for (const id of getSelectedIds()) writeRtKey(id, { act, press, rel, flags });
       state.dirty.rt = true; renderAll();
     });
-
-    const updateActSlider = (val) => {
-      for (const id of getSelectedIds()) writeRtKey(id, { act: val });
-      state.dirty.rt = true; updateSaveButtons(); renderActuation(); renderBoardVisuals();
-    };
-    const updatePressSlider = (val) => {
-      const link = $("chk-rt-link").checked;
-      for (const id of getSelectedIds()) writeRtKey(id, link ? { press: val, rel: val } : { press: val });
-      state.dirty.rt = true; updateSaveButtons(); renderActuation(); renderBoardVisuals();
-    };
-    const updateRelSlider = (val) => {
-      const link = $("chk-rt-link").checked;
-      for (const id of getSelectedIds()) writeRtKey(id, link ? { press: val, rel: val } : { rel: val });
-      state.dirty.rt = true; updateSaveButtons(); renderActuation(); renderBoardVisuals();
-    };
-    $("slider-act").oninput = e => updateActSlider(+e.target.value);
-    $("slider-press").oninput = e => updatePressSlider(+e.target.value);
-    $("slider-rel").oninput = e => updateRelSlider(+e.target.value);
+    const setAct = (val) => { for (const id of getSelectedIds()) writeRtKey(id, { act: val }); state.dirty.rt = true; updateSaveButtons(); renderActuation(); renderBoardVisuals(); };
+    const setPr = (val) => { const link = $("chk-rt-link").checked; for (const id of getSelectedIds()) writeRtKey(id, link ? { press: val, rel: val } : { press: val }); state.dirty.rt = true; updateSaveButtons(); renderActuation(); renderBoardVisuals(); };
+    const setRl = (val) => { const link = $("chk-rt-link").checked; for (const id of getSelectedIds()) writeRtKey(id, link ? { press: val, rel: val } : { rel: val }); state.dirty.rt = true; updateSaveButtons(); renderActuation(); renderBoardVisuals(); };
+    $("slider-act").oninput = e => setAct(+e.target.value);
+    $("slider-press").oninput = e => setPr(+e.target.value);
+    $("slider-rel").oninput = e => setRl(+e.target.value);
     document.querySelectorAll(".step-btn").forEach(b => b.onclick = () => {
-      const tgt = b.dataset.target, delta = +b.dataset.delta;
+      const tgt = b.dataset.target, d = +b.dataset.delta;
       const el = tgt === "act" ? $("slider-act") : tgt === "press" ? $("slider-press") : $("slider-rel");
-      const next = clamp(+el.value + delta, +el.min, +el.max);
-      if (tgt === "act") updateActSlider(next);
-      else if (tgt === "press") updatePressSlider(next);
-      else updateRelSlider(next);
+      const next = clamp(+el.value + d, +el.min, +el.max);
+      if (tgt === "act") setAct(next); else if (tgt === "press") setPr(next); else setRl(next);
     });
     $("chk-rt").onchange = e => {
-      const on = e.target.checked;
       const def = state.limits.sens_default;
-      for (const id of getSelectedIds()) writeRtKey(id, { press: on ? def : 0, rel: on ? def : 0 });
+      for (const id of getSelectedIds()) writeRtKey(id, { press: e.target.checked ? def : 0, rel: e.target.checked ? def : 0 });
       state.dirty.rt = true; renderAll();
     };
-    const bindFlag = (elId, bit) => $(elId).onchange = e => {
-      for (const id of getSelectedIds()) {
-        const cur = decodeRt(id);
-        writeRtKey(id, { flags: e.target.checked ? (cur.flags | bit) : (cur.flags & ~bit) });
-      }
+    const bindFlag = (id, bit) => $(id).onchange = e => {
+      for (const k of getSelectedIds()) { const cur = decodeRt(k); writeRtKey(k, { flags: e.target.checked ? (cur.flags | bit) : (cur.flags & ~bit) }); }
       state.dirty.rt = true; updateSaveButtons();
     };
     bindFlag("chk-cont", 1); bindFlag("chk-bopt", 2); bindFlag("chk-ramp", 4);
-    $("num-sw").onchange = e => {
-      for (const id of getSelectedIds()) writeRtKey(id, { sw: clamp(+e.target.value, 0, 15) });
-      state.dirty.rt = true; updateSaveButtons();
+    $("num-sw").onchange = e => { for (const k of getSelectedIds()) writeRtKey(k, { sw: clamp(+e.target.value, 0, 15) }); state.dirty.rt = true; updateSaveButtons(); };
+    $("btn-save-rt").onclick = () => {
+      post({ cmd: "write_region", kind: "Rt", data: state.dump.rt, commit: true });
     };
-    $("btn-save-rt").onclick = () => post({ cmd: "write_region", kind: "Rt", data: state.dump.rt, commit: true });
     $("btn-stream-toggle").onclick = () => {
-      const next = state.streamMode === "sim" ? "off" : "sim";
-      post({ cmd: "set_stream", mode: next });
+      if (state.streamMode === "sim") {
+        state.simPausedByUser = true;
+        post({ cmd: "set_stream", mode: "off" });
+      } else {
+        state.simPausedByUser = false;
+        post({ cmd: "set_stream", mode: "sim" });
+      }
+    };
+
+    // Lighting
+    $("slider-br").oninput = e => { state.dump.led[9] = +e.target.value; $("val-br").textContent = `${e.target.value} / 5`; state.dirty.led = true; updateSaveButtons(); renderBoardVisuals(); };
+    $("slider-spd").oninput = e => { state.dump.led[10] = +e.target.value; $("val-spd").textContent = `${e.target.value} / 5`; state.dirty.led = true; updateSaveButtons(); };
+    $("led-dir").querySelectorAll("button").forEach(b => b.onclick = () => { state.dump.led[11] = +b.dataset.dir; state.dirty.led = true; renderLighting(); updateSaveButtons(); });
+    $("chk-rainbow").onchange = e => { state.ledLocalRainbow = e.target.checked; state.dump.led[8] = e.target.checked ? 1 : 0; state.dirty.led = true; updateSaveButtons(); renderBoardVisuals(); };
+    $("led-color").oninput = e => {
+      const rgb = hexToRgb(e.target.value); if (!rgb) return;
+      state.ledLocalColor = rgb; state.dirty.led = true; updateSaveButtons(); renderBoardVisuals();
+    };
+    $("brush-color").oninput = e => { const rgb = hexToRgb(e.target.value); if (rgb) { state.brushRgb = rgb; $("brush-hex").value = e.target.value.toUpperCase(); } };
+    $("brush-hex").oninput = e => { const rgb = hexToRgb(e.target.value); if (rgb) { state.brushRgb = rgb; $("brush-color").value = rgbToHex(...rgb); } };
+    document.querySelectorAll("[data-fill]").forEach(b => b.onclick = () => {
+      const g = b.dataset.fill;
+      const ids = g === "clear" ? ALL_IDS : (GROUPS[g] || ALL_IDS);
+      const col = g === "clear" ? [0,0,0] : state.brushRgb;
+      state.dump.led[0] = CUSTOM_FX; state.dirty.led = true; state.dirty.colors = true;
+      for (const id of ids) setPerKeyRgb(id, col);
+      updateSaveButtons(); renderLighting(); renderBoardVisuals();
+    });
+    $("btn-grad-apply").onclick = () => {
+      const a = hexToRgb($("grad-a").value) || [37,99,235], b = hexToRgb($("grad-b").value) || [236,72,153];
+      state.dump.led[0] = CUSTOM_FX; state.dirty.led = true; state.dirty.colors = true;
+      for (const k of KEYS) {
+        if (k.id >= 126) continue;
+        const f = clamp(k.x / BOARD_W, 0, 1);
+        setPerKeyRgb(k.id, [Math.round(a[0]+(b[0]-a[0])*f), Math.round(a[1]+(b[1]-a[1])*f), Math.round(a[2]+(b[2]-a[2])*f)]);
+      }
+      updateSaveButtons(); renderLighting(); renderBoardVisuals();
+    };
+    $("sel-color-order").onchange = e => {
+      state.colorOrder = e.target.value;
+      state.cfg.color_order = e.target.value;
+      post({ cmd: "save_cfg", patch: { color_order: e.target.value } });
+      showToast(state.lang === "ru" ? `Порядок ${e.target.value.toUpperCase()} — нажмите «Сохранить»` : `Order ${e.target.value.toUpperCase()} — press Save`);
+    };
+    $("btn-rgb-test").onclick = () => {
+      // Write raw R (F1–F4), G (F5–F8), B (F9–F12) directly to hardware so user can verify channel order instantly.
+      for (const k of KEYS) setPerKeyRgb(k.id, [0, 0, 0]);
+      for (const id of [1,2,3,4]) setPerKeyRgb(id, [255, 0, 0]);
+      for (const id of [5,6,7,8]) setPerKeyRgb(id, [0, 255, 0]);
+      for (const id of [9,10,11,12]) setPerKeyRgb(id, [0, 0, 255]);
+      state.dump.led[0] = CUSTOM_FX; state.dump.led[4] = 0xFF; state.dump.led[9] = 5; state.dump.led[14] = 0xAA; state.dump.led[15] = 0x55;
+      post({ cmd: "write_region", kind: "Colors", data: state.dump.colors.slice(), commit: false });
+      post({ cmd: "write_region", kind: "Led", data: state.dump.led.slice(), commit: true });
+      renderLighting(); renderBoardVisuals();
+      showToast(state.lang === "ru" ? "Тест записан: проверьте F1–F4 (R), F5–F8 (G), F9–F12 (B)" : "Test sent: check F1–F4 (R), F5–F8 (G), F9–F12 (B)");
+    };
+    $("btn-save-led").onclick = () => {
+      const ledWire = state.dump.led.slice();
+      const rgbW = toWire(state.ledLocalColor, state.colorOrder);
+      ledWire[1] = rgbW[0]; ledWire[2] = rgbW[1]; ledWire[3] = rgbW[2];
+      ledWire[4] = 0xFF; ledWire[14] = 0xAA; ledWire[15] = 0x55;
+      if (state.dirty.colors || state.dump.led[0] === CUSTOM_FX || state.dump.led[0] === 0x14) {
+        post({ cmd: "write_region", kind: "Colors", data: convertColorsForWire(state.dump.colors, state.colorOrder), commit: false });
+      }
+      post({ cmd: "write_region", kind: "Led", data: ledWire, commit: true });
     };
 
     // Keymap
     $("km-base").onclick = () => { state.kmLayer = "base"; renderAll(); };
     $("km-fn").onclick = () => { state.kmLayer = "fn"; renderAll(); };
     $("km-search").oninput = () => renderKeymap();
-    $("btn-km-reset-key").onclick = () => {
-      const buf = state.kmLayer === "fn" ? state.dump.fn_layer : state.dump.keys;
-      for (const id of getSelectedIds()) setBinding(buf, id, { type: "default" });
-      state.dirty[state.kmLayer === "fn" ? "fn" : "keys"] = true; renderAll();
-    };
-    $("btn-km-reset-layer").onclick = () => {
-      const buf = state.kmLayer === "fn" ? state.dump.fn_layer : state.dump.keys;
-      buf.fill(0);
-      state.dirty[state.kmLayer === "fn" ? "fn" : "keys"] = true; renderAll();
-    };
+    $("btn-km-reset-key").onclick = () => { const buf = state.kmLayer === "fn" ? state.dump.fn_layer : state.dump.keys; for (const id of getSelectedIds()) setBinding(buf, id, { type: "default" }); state.dirty[state.kmLayer === "fn" ? "fn" : "keys"] = true; renderAll(); };
+    $("btn-km-reset-layer").onclick = () => { (state.kmLayer === "fn" ? state.dump.fn_layer : state.dump.keys).fill(0); state.dirty[state.kmLayer === "fn" ? "fn" : "keys"] = true; renderAll(); };
     $("btn-km-swap").onclick = () => {
       if (state.selected.size !== 2) return;
       const [a, b] = Array.from(state.selected);
       const buf = state.kmLayer === "fn" ? state.dump.fn_layer : state.dump.keys;
       const ba = decodeBinding(buf, a), bb = decodeBinding(buf, b);
-      const ha = KEY_BY_ID.get(a)?.hid || 0, hb = KEY_BY_ID.get(b)?.hid || 0;
-      setBinding(buf, a, bb.type === "default" ? { type: "key", mods: 0, code: hb } : bb);
-      setBinding(buf, b, ba.type === "default" ? { type: "key", mods: 0, code: ha } : ba);
+      setBinding(buf, a, bb.type === "default" ? { type: "key", mods: 0, code: KEY_BY_ID.get(b)?.hid || 0 } : bb);
+      setBinding(buf, b, ba.type === "default" ? { type: "key", mods: 0, code: KEY_BY_ID.get(a)?.hid || 0 } : ba);
       state.dirty[state.kmLayer === "fn" ? "fn" : "keys"] = true; renderAll();
     };
     $("btn-save-km").onclick = () => {
@@ -1283,111 +1323,16 @@
     };
 
     // Macros
-    $("btn-mac-new").onclick = () => {
-      if (state.macros.length >= MACRO_MAX) return;
-      state.macros.push([]); state.macroNames.push(`Macro #${state.macros.length}`);
-      state.macSel = state.macros.length - 1; state.dirty.macros = true; updateSaveButtons(); renderMacros();
-    };
+    $("btn-mac-new").onclick = () => { if (state.macros.length >= MACRO_MAX) return; state.macros.push([]); state.macroNames.push(`Macro #${state.macros.length}`); state.macSel = state.macros.length - 1; state.dirty.macros = true; updateSaveButtons(); renderMacros(); };
     $("mac-name-input").oninput = e => { state.macroNames[state.macSel] = e.target.value; };
-    $("btn-mac-rec").onclick = () => {
-      if (!state.macros[state.macSel]) {
-        state.macros.push([]); state.macroNames.push("Macro #1"); state.macSel = 0;
-      }
-      state.macRec = !state.macRec;
-      post({ cmd: "macro_record", active: state.macRec });
-      renderMacros();
-    };
-    $("btn-mac-clear").onclick = () => {
-      if (state.macros[state.macSel]) { state.macros[state.macSel] = []; state.dirty.macros = true; updateSaveButtons(); renderMacros(); }
-    };
+    $("btn-mac-rec").onclick = () => { if (!state.macros[state.macSel]) { state.macros.push([]); state.macroNames.push("Macro #1"); state.macSel = 0; } state.macRec = !state.macRec; post({ cmd: "macro_record", active: state.macRec }); renderMacros(); };
+    $("btn-mac-clear").onclick = () => { if (state.macros[state.macSel]) { state.macros[state.macSel] = []; state.dirty.macros = true; updateSaveButtons(); renderMacros(); } };
     $("mac-add-mouse").onchange = () => renderMacros();
-    $("btn-mac-add").onclick = () => {
-      const m = state.macros[state.macSel]; if (!m) return;
-      const code = +$("mac-add-code").value, mouse = $("mac-add-mouse").checked, delay = clamp(+$("mac-add-delay").value, 0, 5000);
-      m.push({ code, down: true, mouse, delay }, { code, down: false, mouse, delay });
-      state.dirty.macros = true; updateSaveButtons(); renderMacros();
-    };
-    $("btn-mac-norm").onclick = () => {
-      const m = state.macros[state.macSel]; if (!m) return;
-      const ms = clamp(+$("mac-norm-ms").value, 0, 1000);
-      m.forEach(e => e.delay = ms); state.dirty.macros = true; updateSaveButtons(); renderMacros();
-    };
+    $("btn-mac-add").onclick = () => { const m = state.macros[state.macSel]; if (!m) return; const code = +$("mac-add-code").value, mouse = $("mac-add-mouse").checked, delay = clamp(+$("mac-add-delay").value, 0, 5000); m.push({ code, down: true, mouse, delay }, { code, down: false, mouse, delay }); state.dirty.macros = true; updateSaveButtons(); renderMacros(); };
+    $("btn-mac-norm").onclick = () => { const m = state.macros[state.macSel]; if (!m) return; const ms = clamp(+$("mac-norm-ms").value, 0, 1000); m.forEach(e => e.delay = ms); state.dirty.macros = true; updateSaveButtons(); renderMacros(); };
     $("mac-bind-mode").onchange = () => renderMacros();
-    $("btn-mac-bind").onclick = () => {
-      if (!state.macros[state.macSel]) return;
-      const mode = +$("mac-bind-mode").value, repeat = clamp(+$("mac-bind-rep").value, 1, 255);
-      for (const id of getSelectedIds()) setBinding(state.dump.keys, id, { type: "macro", index: state.macSel, mode, repeat });
-      state.dirty.keys = true; updateSaveButtons(); showToast("Macro bound — save Keymap or Macros");
-    };
-    $("btn-save-mac").onclick = () => {
-      const encoded = encodeMacrosToDump(state.macros);
-      state.dump.macros = encoded;
-      post({ cmd: "save_macro_names", names: state.macroNames });
-      post({ cmd: "write_region", kind: "Macros", data: encoded, commit: !state.dirty.keys });
-      if (state.dirty.keys) post({ cmd: "write_region", kind: "Keys", data: state.dump.keys, commit: true });
-    };
-
-    // Lighting
-    $("slider-br").oninput = e => { state.dump.led[9] = +e.target.value; $("val-br").textContent = `${e.target.value} / 5`; state.dirty.led = true; updateSaveButtons(); };
-    $("slider-spd").oninput = e => { state.dump.led[10] = +e.target.value; $("val-spd").textContent = `${e.target.value} / 5`; state.dirty.led = true; updateSaveButtons(); };
-    $("led-dir").querySelectorAll("button").forEach(b => b.onclick = () => { state.dump.led[11] = +b.dataset.dir; state.dirty.led = true; renderLighting(); updateSaveButtons(); });
-    $("chk-rainbow").onchange = e => { state.ledLocalRainbow = e.target.checked; state.dump.led[8] = e.target.checked ? 1 : 0; state.dirty.led = true; updateSaveButtons(); };
-    $("led-color").oninput = e => {
-      const rgb = hexToRgb(e.target.value); if (!rgb) return;
-      state.ledLocalColor = rgb;
-      state.dump.led[1] = rgb[0]; state.dump.led[2] = rgb[1]; state.dump.led[3] = rgb[2];
-      state.dirty.led = true; updateSaveButtons();
-    };
-    $("btn-brush").onclick = () => {
-      state.brushOn = !state.brushOn;
-      if (state.brushOn && state.dump.led[0] !== CUSTOM_FX) { state.dump.led[0] = CUSTOM_FX; state.dirty.led = true; }
-      renderLighting(); updateSaveButtons();
-    };
-    $("brush-color").oninput = e => { const rgb = hexToRgb(e.target.value); if (rgb) { state.brushRgb = rgb; $("brush-hex").value = e.target.value.toUpperCase(); } };
-    $("brush-hex").oninput = e => { const rgb = hexToRgb(e.target.value); if (rgb) { state.brushRgb = rgb; $("brush-color").value = rgbToHex(...rgb); } };
-    document.querySelectorAll("[data-fill]").forEach(b => b.onclick = () => {
-      const g = b.dataset.fill;
-      const ids = g === "clear" ? ALL_IDS : (GROUPS[g] || ALL_IDS);
-      const col = g === "clear" ? [0,0,0] : state.brushRgb;
-      state.dump.led[0] = CUSTOM_FX; state.dirty.led = true; state.dirty.colors = true;
-      for (const id of ids) { if (id < 126) { const o = id*4; state.dump.colors[o]=id; state.dump.colors[o+1]=col[0]; state.dump.colors[o+2]=col[1]; state.dump.colors[o+3]=col[2]; } }
-      updateSaveButtons(); renderLighting();
-    });
-    $("btn-grad-apply").onclick = () => {
-      const a = hexToRgb($("grad-a").value) || [232,90,26], b = hexToRgb($("grad-b").value) || [26,26,24];
-      state.dump.led[0] = CUSTOM_FX; state.dirty.led = true; state.dirty.colors = true;
-      for (const k of KEYS) {
-        if (k.id >= 126) continue;
-        const t = clamp(k.x / BOARD_W, 0, 1);
-        const o = k.id * 4;
-        state.dump.colors[o] = k.id;
-        state.dump.colors[o+1] = Math.round(a[0] + (b[0]-a[0])*t);
-        state.dump.colors[o+2] = Math.round(a[1] + (b[1]-a[1])*t);
-        state.dump.colors[o+3] = Math.round(a[2] + (b[2]-a[2])*t);
-      }
-      updateSaveButtons(); renderLighting();
-    };
-    document.querySelectorAll("#rgb-presets [data-theme]").forEach(b => b.onclick = () => {
-      const name = b.dataset.theme;
-      state.dump.led[0] = CUSTOM_FX; state.dirty.led = true; state.dirty.colors = true;
-      for (const k of KEYS) {
-        if (k.id >= 126) continue;
-        let rgb = [60,60,58];
-        if (name === "braun") rgb = GROUPS.wasd.includes(k.id) ? [232,90,26] : (k.isMod ? [72,70,66] : [235,232,224]);
-        else if (name === "warm") { const t = k.y / BOARD_H; rgb = [245, Math.round(170*(1-t)+70*t), Math.round(45*(1-t)+15*t)]; }
-        else if (name === "ice") rgb = (GROUPS.wasd.includes(k.id)||GROUPS.arrows.includes(k.id)) ? [255,255,255] : [65,145,230];
-        else if (name === "focus") rgb = GROUPS.wasd.includes(k.id) ? [232,90,26] : ([17,18,19,20,35,36,52,64,80,83].includes(k.id) ? [220,175,40] : [28,28,32]);
-        else rgb = GROUPS.wasd.includes(k.id) ? [37,99,235] : (GROUPS.arrows.includes(k.id) ? [232,90,26] : [50,65,98]);
-        const o = k.id*4; state.dump.colors[o]=k.id; state.dump.colors[o+1]=rgb[0]; state.dump.colors[o+2]=rgb[1]; state.dump.colors[o+3]=rgb[2];
-      }
-      updateSaveButtons(); renderLighting();
-    });
-    $("btn-save-led").onclick = () => {
-      // Ensure standard framing bytes on LED packet
-      state.dump.led[4] = 0xFF; state.dump.led[14] = 0xAA; state.dump.led[15] = 0x55;
-      if (state.dirty.colors) post({ cmd: "write_region", kind: "Colors", data: state.dump.colors, commit: false });
-      post({ cmd: "write_region", kind: "Led", data: state.dump.led, commit: true });
-    };
+    $("btn-mac-bind").onclick = () => { if (!state.macros[state.macSel]) return; const mode = +$("mac-bind-mode").value, repeat = clamp(+$("mac-bind-rep").value, 1, 255); for (const id of getSelectedIds()) setBinding(state.dump.keys, id, { type: "macro", index: state.macSel, mode, repeat }); state.dirty.keys = true; updateSaveButtons(); showToast(state.lang==="ru"?"Макрос привязан — нажмите «Сохранить»":"Macro bound — press Save"); };
+    $("btn-save-mac").onclick = () => { const enc = encodeMacrosToDump(state.macros); state.dump.macros = enc; post({ cmd: "save_macro_names", names: state.macroNames }); post({ cmd: "write_region", kind: "Macros", data: enc, commit: !state.dirty.keys }); if (state.dirty.keys) post({ cmd: "write_region", kind: "Keys", data: state.dump.keys, commit: true }); };
 
     // Calibration
     $("btn-cal-toggle").onclick = () => {
@@ -1397,24 +1342,20 @@
     };
     $("btn-cal-clear").onclick = () => $("cal-confirm").classList.remove("hidden");
     $("btn-cal-confirm-no").onclick = () => $("cal-confirm").classList.add("hidden");
-    $("btn-cal-confirm-yes").onclick = () => { $("cal-confirm").classList.add("hidden"); post({ cmd: "reset", arg: 5 }); };
+    $("btn-cal-confirm-yes").onclick = () => { $("cal-confirm").classList.add("hidden"); state.sensors.clear(); post({ cmd: "reset", arg: 5 }); };
 
     // Profiles
-    $("btn-prof-save").onclick = () => {
-      const name = $("prof-name").value.trim(); if (!name) return;
-      post({ cmd: "save_profile", name, dump: state.dump, macroNames: state.macroNames });
-      $("prof-name").value = "";
-    };
+    $("btn-prof-save").onclick = () => { const name = $("prof-name").value.trim(); if (!name) return; post({ cmd: "save_profile", name, dump: state.dump, macroNames: state.macroNames }); $("prof-name").value = ""; };
     $("btn-prof-import").onclick = () => post({ cmd: "import_profile" });
     $("btn-prof-folder").onclick = () => post({ cmd: "open_folder", which: "profiles" });
     $("btn-bkp-refresh").onclick = () => post({ cmd: "list_profiles" });
     $("btn-bkp-folder").onclick = () => post({ cmd: "open_folder", which: "backups" });
 
-    // System settings
+    // System
     $("poll-rates").querySelectorAll("button").forEach(b => b.onclick = () => { state.dump.settings[5] = +b.dataset.poll; state.dirty.settings = true; renderSystem(); updateSaveButtons(); });
-    $("slider-sleep").oninput = e => { state.dump.settings[3] = +e.target.value; $("val-sleep").textContent = e.target.value == 0 ? "Off" : `${e.target.value} min`; state.dirty.settings = true; updateSaveButtons(); };
-    $("slider-dz-top").oninput = e => { state.dump.settings[8] = +e.target.value; $("val-dz-top").textContent = `${(+e.target.value/100).toFixed(2)} mm`; state.dirty.settings = true; updateSaveButtons(); };
-    $("slider-dz-bot").oninput = e => { state.dump.settings[9] = +e.target.value; $("val-dz-bot").textContent = `${(+e.target.value/100).toFixed(2)} mm`; state.dirty.settings = true; updateSaveButtons(); };
+    $("slider-sleep").oninput = e => { state.dump.settings[3] = +e.target.value; $("val-sleep").textContent = e.target.value == 0 ? (state.lang==="ru"?"Выкл":"Off") : `${e.target.value} ${state.lang==="ru"?"мин":"min"}`; state.dirty.settings = true; updateSaveButtons(); };
+    $("slider-dz-top").oninput = e => { state.dump.settings[8] = +e.target.value; $("val-dz-top").textContent = `${(+e.target.value/100).toFixed(2)} ${t("unit")}`; state.dirty.settings = true; updateSaveButtons(); };
+    $("slider-dz-bot").oninput = e => { state.dump.settings[9] = +e.target.value; $("val-dz-bot").textContent = `${(+e.target.value/100).toFixed(2)} ${t("unit")}`; state.dirty.settings = true; updateSaveButtons(); };
     $("chk-stab").onchange = e => { state.dump.settings[11] = e.target.checked ? 1 : 0; state.dirty.settings = true; updateSaveButtons(); };
     $("chk-adap").onchange = e => { state.dump.settings[14] = e.target.checked ? 1 : 0; state.dirty.settings = true; updateSaveButtons(); };
     $("chk-wake").onchange = e => { state.dump.settings[15] = e.target.checked ? 1 : 0; state.dirty.settings = true; updateSaveButtons(); };
@@ -1422,7 +1363,7 @@
 
     document.querySelectorAll("[data-reset]").forEach(b => b.onclick = () => {
       state.pendingReset = +b.dataset.reset;
-      $("reset-confirm-text").textContent = `Auto-backup & reset (${b.textContent})?`;
+      $("reset-confirm-text").textContent = state.lang === "ru" ? `Сохранить бэкап и сбросить: ${b.textContent}?` : `Backup & reset: ${b.textContent}?`;
       $("reset-confirm").classList.remove("hidden");
     });
     $("btn-reset-no").onclick = () => $("reset-confirm").classList.add("hidden");
@@ -1433,7 +1374,7 @@
     $("chk-autostart").onchange = e => { state.cfg.autostart = e.target.checked; post({ cmd: "set_autostart", enabled: e.target.checked }); };
     $("chk-autoupdate").onchange = e => { state.cfg.check_updates = e.target.checked; post({ cmd: "save_cfg", patch: { check_updates: e.target.checked } }); };
     $("btn-check-update").onclick = () => post({ cmd: "check_updates" });
-    $("btn-top-update").onclick = () => { if (state.updateInfo) post({ cmd: "install_update", info: state.updateInfo }); };
+    $("btn-top-update").onclick = () => { if (state.updateInfo) post({ cmd: "install_update" }); };
     $("btn-toggle-demo").onclick = () => post({ cmd: state.meta?.is_demo ? "connect" : "connect_demo" });
 
     $("btn-raw-send").onclick = () => {
@@ -1446,18 +1387,32 @@
     };
     $("btn-copy-report").onclick = () => {
       const info = decodeInfo(state.dump.info);
-      const rep = `### AK820 Control Support Report\n- Device: ${state.meta?.model_name} (${state.meta?.vid.toString(16)}:${state.meta?.pid.toString(16)})\n- Firmware: v${info.fw}\n- Info: \`${state.dump.info.slice(0,24).map(hex2).join(" ")}\`\n`;
+      const rep = `AK820 Control v${state.version}\nDevice: ${state.meta?.model_name} (${state.meta?.vid.toString(16)}:${state.meta?.pid.toString(16)})\nFW: v${info.fw}\nInfo: ${state.dump.info.slice(0,24).map(hex2).join(" ")}\n`;
       navigator.clipboard?.writeText(rep);
-      showToast("Support report copied");
+      showToast(state.lang === "ru" ? "Отчёт скопирован" : "Report copied");
     };
   }
 
-  // ---- Incoming events from Rust backend ----
+  // Throttle heavy DOM updates during 0x64 calibration (15 FPS) so 82 keys never flicker wildly.
+  let lastSensorPaint = 0;
+  function flushSensorPaint() {
+    state.calDirtyPaint = false;
+    if (state.tab === "actuation") { renderMonitor(); renderBoardVisuals(); }
+    else if (state.tab === "calibration") { renderCalibration(); renderBoardVisuals(); }
+  }
+  setInterval(() => {
+    if (state.calDirtyPaint && performance.now() - lastSensorPaint >= 60) {
+      lastSensorPaint = performance.now();
+      flushSensorPaint();
+    }
+  }, 60);
+
   window.__ak820 = function (evt) {
     switch (evt.type) {
       case "init":
-        state.lang = evt.lang || "en";
+        state.lang = evt.lang || "ru";
         state.cfg = evt.cfg || state.cfg;
+        state.colorOrder = (state.cfg.color_order || "rgb").toLowerCase();
         state.version = evt.version || state.version;
         state.macroNames = evt.macroNames || [];
         state.profiles = evt.profiles || [];
@@ -1469,18 +1424,19 @@
         state.connected = true;
         state.meta = evt.meta;
         state.dump = evt.dump;
+        state.dump.colors = convertColorsFromWire(evt.dump.colors, state.colorOrder);
         state.limits = evt.limits || state.limits;
         state.macros = decodeMacrosFromDump(evt.dump.macros);
         if (!evt.meta.is_demo) {
-          // Initialize local color from saved preference or default warm orange if v1.06 returned white quirk
           const led = evt.dump.led;
           if (!(led[1] === 255 && led[2] === 255 && led[3] === 255 && led[8] === 1)) {
-            state.ledLocalColor = [led[1], led[2], led[3]];
+            state.ledLocalColor = fromWire([led[1], led[2], led[3]], state.colorOrder);
             state.ledLocalRainbow = led[8] === 1;
           }
         }
         state.dirty = { rt:false, keys:false, fn:false, dks:false, macros:false, led:false, colors:false, settings:false };
         renderAll();
+        ensureStreamForTab();
         break;
       case "disconnected":
         state.connected = false;
@@ -1494,24 +1450,32 @@
         if (evt.ok && map[evt.kind]) state.dirty[map[evt.kind]] = false;
         updateSaveButtons();
         showToast(evt.message, !evt.ok);
+        // Restart live key travel monitoring after saving RT on the Actuation tab.
+        if (evt.kind === "Rt" && state.tab === "actuation" && !state.simPausedByUser) {
+          clearTimeout(state.resumeSimTimer);
+          state.resumeSimTimer = setTimeout(() => ensureStreamForTab(), 150);
+        }
         break;
       }
       case "stream_changed":
         state.streamMode = evt.mode;
+        if (evt.mode === "off") {
+          // Clear stale pressed visuals right away when stopping stream!
+          state.calDirtyPaint = false;
+        }
         renderAll();
         break;
       case "sensors": {
         state.calPackets += evt.batch.length;
         for (const s of evt.batch) {
           state.sensors.set(s.key_id, s);
-          if (state.streamMode === "sim") {
-            state.liveKeyId = s.key_id;
-            state.spark.push(s.travel / 100);
-            if (state.spark.length > 70) state.spark.shift();
-          }
+          if (state.streamMode === "sim") state.liveKeyId = s.key_id;
         }
-        if (state.tab === "actuation") { renderSwitchMonitor(); renderBoardVisuals(); }
-        else if (state.tab === "calibration") { renderCalibration(); renderBoardVisuals(); }
+        if (state.streamMode === "sim") {
+          if (state.tab === "actuation") { renderMonitor(); renderBoardVisuals(); }
+        } else {
+          state.calDirtyPaint = true;
+        }
         break;
       }
       case "macro_evt": {
@@ -1535,12 +1499,12 @@
         break;
       case "update": {
         const bar = $("update-bar"), msg = $("update-msg"), pill = $("btn-top-update");
-        if (evt.state === "checking") msg.textContent = "Checking…";
-        else if (evt.state === "up_to_date") { msg.textContent = "Up to date"; pill.classList.add("hidden"); bar.classList.add("hidden"); }
+        if (evt.state === "checking") msg.textContent = state.lang === "ru" ? "Проверка…" : "Checking…";
+        else if (evt.state === "up_to_date") { msg.textContent = state.lang === "ru" ? "Последняя версия" : "Up to date"; pill.classList.add("hidden"); bar.classList.add("hidden"); }
         else if (evt.state === "available") {
           state.updateInfo = evt.info;
-          msg.textContent = `v${evt.info.version} available`;
-          pill.textContent = `Update v${evt.info.version}`;
+          msg.textContent = `v${evt.info.version}`;
+          pill.textContent = state.lang === "ru" ? `Обновить до v${evt.info.version}` : `Update v${evt.info.version}`;
           pill.classList.remove("hidden");
         } else if (evt.state === "progress") {
           bar.classList.remove("hidden");
@@ -1559,27 +1523,17 @@
     }
   };
 
-  // Continuous smooth animation loop when on Lighting tab
-  function animLoop(now) {
-    if (state.connected && state.tab === "lighting") {
-      renderBoardVisuals(now / 1000);
-    }
-    requestAnimationFrame(animLoop);
-  }
-
   buildKeyboard();
   wireControls();
   applyLocalization();
-  requestAnimationFrame(animLoop);
 
-  // Standalone browser preview fallback (`?demo=1`) for pixel-accurate headless screenshots
   if (!state.hasIpc) {
     const qp = new URLSearchParams(location.search);
     const demoDump = {
       info: [0,0,0,0x92,0x45,0x0C,0xB1,0x80,0x06,0x01,0,0,0x66,1,8,10,0x20,0x10,0,0,5,0,0,0,0,0,0,0,0,0,0,0],
       settings: [0,0,0,5,0,6,0,0,30,30,0,1,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
       keys: new Array(512).fill(0),
-      led: [0x0B,232,90,26,0xFF,0,0,0,1,5,3,0,0,0,0xAA,0x55],
+      led: [0x14,255,0,0,0xFF,0,0,0,0,5,3,0,0,0,0xAA,0x55],
       colors: new Array(512).fill(0),
       macros: new Array(4008).fill(0),
       fn_layer: new Array(512).fill(0),
@@ -1591,31 +1545,21 @@
       const o = k.id * 8;
       demoDump.rt[o] = 3; demoDump.rt[o+1] = 1;
       const act = GROUPS.wasd.includes(k.id) ? 10 : 120;
-      const rt = GROUPS.wasd.includes(k.id) ? 8 : 16;
+      const rt = GROUPS.wasd.includes(k.id) ? 10 : 16;
       setU16(demoDump.rt, o+2, act); setU16(demoDump.rt, o+4, rt); setU16(demoDump.rt, o+6, rt);
+      const co = k.id * 4;
+      demoDump.colors[co] = k.id;
+      if (GROUPS.wasd.includes(k.id)) { demoDump.colors[co+1]=37; demoDump.colors[co+2]=99; demoDump.colors[co+3]=235; }
     }
-    // Sample SOCD A/D + DKS Shift + Macro #1 (Ctrl+C)
-    setBinding(demoDump.keys, 49, { type:"socd", mode:3, key1:4, key2:7 });
-    setBinding(demoDump.keys, 51, { type:"socd", mode:3, key1:4, key2:7 });
-    setBinding(demoDump.keys, 64, { type:"dks", slot:1 });
-    demoDump.macros = encodeMacrosToDump([[
-      { code: 0xE0, down: true, mouse: false, delay: 12 },
-      { code: 0x06, down: true, mouse: false, delay: 20 },
-      { code: 0x06, down: false, mouse: false, delay: 14 },
-      { code: 0xE0, down: false, mouse: false, delay: 0 },
-    ]]);
-    state.ledLocalRainbow = true;
     const reqTab = qp.get("tab") || "actuation";
-    window.__ak820({ type:"init", lang: qp.get("lang") || "ru", tab: reqTab, version:"0.4.0", macroNames:["Copy (Ctrl+C)"], profiles:[{name:"CS2 Competitive",created_at:"2026-12-27 22:00"}], backups:[{label:"initial_connect",created_at:"2026-12-27 21:55"}] });
+    window.__ak820({ type:"init", lang: qp.get("lang") || "ru", tab: reqTab, version:"0.5.0", cfg:{ auto_backup:true, close_to_tray:false, check_updates:true, autostart:false, color_order:"rgb" }, macroNames:["Copy (Ctrl+C)"], profiles:[{name:"CS2",created_at:"2026-12-27 22:00"}], backups:[{label:"initial_connect",created_at:"2026-12-27 21:55"}] });
     window.__ak820({ type:"connected", meta:{ model_name:"AJAZZ AK820 MAX HE", vid:0x0C45, pid:0x80B1, usb_manufacturer:"KEYBOARD", usb_product:"AK820MAX", has_bulk_ff67:true, is_demo:false }, dump:demoDump });
-    // Populate realistic live travel preview on actuation & calibration tabs
-    if (qp.get("stream") === "1" || reqTab === "actuation" || reqTab === "calibration") {
+    if (reqTab === "actuation" || reqTab === "calibration") {
       state.streamMode = reqTab === "calibration" ? "calib" : "sim";
-      state.spark = Array.from({length:70},(_,i)=>Math.max(0, Math.sin(i*0.18)*1.7 + Math.sin(i*0.07)*0.5));
-      const batch = KEYS.map(k => ({ key_id:k.id, calibrated: k.id !== 106, rest_adc:2510, bottom_adc:1380, bottom_flag:true, live_adc: k.id===34?1860:(k.id===49?2190:2510), travel: k.id===34?184:(k.id===49?95:0), stroke_dmm:34 }));
+      const batch = KEYS.map(k => ({ key_id:k.id, calibrated: ![19,20,22,23,70,71].includes(k.id), rest_adc:2520, bottom_adc:1380, bottom_flag:true, live_adc: k.id===34?1910:2520, travel: k.id===34?184:0, stroke_dmm:34 }));
       window.__ak820({ type:"sensors", batch });
       state.liveKeyId = 34;
-      renderAll();
+      flushSensorPaint();
     }
   } else {
     post({ cmd: "ready" });

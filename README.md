@@ -15,7 +15,7 @@
 
 ## Why AK820 Control?
 
-The stock web driver is clunky, online-only, and inconvenient for daily tuning. **AK820 Control** is a lightweight native Rust configurator + CLI powered by `wry` + `tao` and the OS WebView2/WebKitGTK runtime (zero Node/Electron bloat — single self-contained executable) styled as a clean light industrial hardware instrument. It exposes everything the keyboard firmware allows programmatically — with verified readbacks and automatic backups before destructive actions.
+The stock web driver is clunky, online-only, and inconvenient for daily tuning. **AK820 Control** is a lightweight native Rust configurator + CLI powered by `wry` + `tao` and the OS WebView2/WebKitGTK runtime (zero Node/Electron bloat — single self-contained executable) with a plain, straightforward desktop interface. It exposes everything the keyboard firmware allows programmatically — with verified readbacks, automatic live key monitoring, RGB channel-order calibration, and automatic backups before destructive actions.
 
 ## Features
 

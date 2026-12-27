@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,292 +7,358 @@
 <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="wordmark">AK820</span>
-      <span class="wordmark-sub">Control</span>
-      <span class="sep"></span>
-      <span class="hw-status" id="hw-status">
-        <i class="led" id="status-led"></i>
-        <span class="mono" id="status-text">Connecting…</span>
-      </span>
+  <header class="header">
+    <div class="header-left">
+      <span class="dot" id="status-dot"></span>
+      <strong class="app-name">AK820 Control</strong>
+      <span class="status-text" id="status-text">Подключение…</span>
     </div>
-
-    <nav class="tabs" id="nav-tabs" role="tablist">
-      <button class="tab active" data-tab="actuation">Actuation</button>
-      <button class="tab" data-tab="keymap">Keymap</button>
-      <button class="tab" data-tab="advanced">Advanced</button>
-      <button class="tab" data-tab="macros">Macros</button>
-      <button class="tab" data-tab="lighting">Lighting</button>
-      <button class="tab" data-tab="calibration">Calibration</button>
-      <button class="tab" data-tab="profiles">Profiles</button>
-      <button class="tab" data-tab="system">System</button>
-    </nav>
-
-    <div class="topbar-right">
-      <button class="update-pill hidden" id="btn-top-update"></button>
-      <button class="icon-btn" id="btn-reload" title="Reload from keyboard">
-        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9L13.5 5.5"/><path d="M13.5 2.5v3h-3"/></svg>
-      </button>
-      <div class="seg-mini" id="lang-toggle">
+    <div class="header-right">
+      <button class="btn-link hidden" id="btn-top-update"></button>
+      <button class="btn btn-sm" id="btn-reload">Обновить</button>
+      <div class="lang-switch" id="lang-toggle">
         <button data-lang="en">EN</button>
         <button data-lang="ru">RU</button>
       </div>
     </div>
   </header>
 
-  <main class="workspace" id="workspace">
-    <!-- Waiting / disconnected state -->
-    <section class="empty-state hidden" id="empty-state">
-      <div class="empty-chassis">
-        <div class="empty-led"></div>
-        <h2 id="empty-title">Connecting to AK820 MAX HE</h2>
-        <p id="empty-desc">Connect the keyboard with the USB cable (interface 0xFF68).</p>
-        <div class="empty-actions">
-          <button class="btn btn-primary" id="btn-retry">Retry USB</button>
-          <button class="btn" id="btn-open-demo">Open demo</button>
+  <nav class="tabbar" id="nav-tabs" role="tablist">
+    <button class="tab active" data-tab="actuation">Срабатывание</button>
+    <button class="tab" data-tab="lighting">Подсветка</button>
+    <button class="tab" data-tab="keymap">Клавиши</button>
+    <button class="tab" data-tab="macros">Макросы</button>
+    <button class="tab" data-tab="advanced">Функции</button>
+    <button class="tab" data-tab="calibration">Калибровка</button>
+    <button class="tab" data-tab="profiles">Профили</button>
+    <button class="tab" data-tab="system">Настройки</button>
+  </nav>
+
+  <main class="main">
+    <div class="empty-box" id="empty-state">
+      <h2 id="empty-title">Клавиатура не подключена</h2>
+      <p id="empty-desc">Подключите AK820 MAX HE кабелем USB.</p>
+      <div class="row">
+        <button class="btn btn-blue" id="btn-retry">Повторить</button>
+        <button class="btn" id="btn-open-demo">Открыть демо</button>
+      </div>
+    </div>
+
+    <div class="content hidden" id="app-content">
+      <!-- Keyboard map -->
+      <section class="kb-section" id="board-stage">
+        <div class="kb-toolbar">
+          <div class="kb-groups" id="group-bar">
+            <button class="chip" data-group="all" id="grp-all">Все</button>
+            <button class="chip" data-group="wasd">WASD</button>
+            <button class="chip" data-group="arrows" id="grp-arrows">Стрелки</button>
+            <button class="chip" data-group="frow">F1–F12</button>
+            <button class="chip" data-group="nums">1–0</button>
+            <button class="chip" data-group="alphas" id="grp-alphas">Буквы</button>
+            <button class="chip" data-group="mods" id="grp-mods">Модиф.</button>
+            <button class="chip" data-group="nav" id="grp-nav">Навиг.</button>
+            <button class="chip" data-group="clear" id="grp-clear">Снять</button>
+          </div>
+          <span class="muted" id="selection-readout">W</span>
         </div>
-      </div>
-    </section>
-
-    <!-- Persistent hero keyboard stage (shown on key-centric tabs) -->
-    <section class="board-stage" id="board-stage">
-      <div class="board-toolbar">
-        <div class="group-row" id="group-bar">
-          <button class="chip" data-group="all" id="grp-all">All</button>
-          <button class="chip" data-group="wasd">WASD</button>
-          <button class="chip" data-group="arrows" id="grp-arrows">Arrows</button>
-          <button class="chip" data-group="frow">F1–F12</button>
-          <button class="chip" data-group="nums">1–0</button>
-          <button class="chip" data-group="alphas" id="grp-alphas">Alphas</button>
-          <button class="chip" data-group="mods" id="grp-mods">Mods</button>
-          <button class="chip" data-group="nav" id="grp-nav">Nav</button>
-          <button class="chip chip-ghost" data-group="clear" id="grp-clear">Clear</button>
+        <div class="kb-frame" id="keyboard-chassis">
+          <div class="kb-plate" id="keyboard-plate"></div>
+          <div class="lasso hidden" id="lasso"></div>
         </div>
-        <div class="selection-readout mono" id="selection-readout">W · id 34</div>
-      </div>
+      </section>
 
-      <div class="chassis" id="keyboard-chassis">
-        <div class="chassis-screw tl"></div>
-        <div class="chassis-screw tr"></div>
-        <div class="chassis-screw bl"></div>
-        <div class="chassis-screw br"></div>
-        <div class="plate" id="keyboard-plate"></div>
-        <div class="lasso hidden" id="lasso"></div>
-      </div>
-    </section>
-
-    <!-- Active tab workspace panel -->
-    <section class="panel-area" id="panel-area">
-      <!-- ACTUATION & RAPID TRIGGER -->
-      <div class="tab-pane active" id="pane-actuation">
-        <div class="split-grid actuation-grid">
-          <div class="module">
-            <div class="module-head">
+      <!-- ACTUATION & RT -->
+      <section class="pane active" id="pane-actuation">
+        <div class="cols-2">
+          <div class="box">
+            <div class="box-head">
               <div>
-                <h3 id="lbl-act-title">Actuation &amp; Rapid Trigger</h3>
-                <span class="sub mono" id="lbl-act-scope">W · id 34</span>
+                <h3 id="lbl-act-title">Срабатывание и Rapid Trigger</h3>
+                <div class="muted" id="lbl-act-scope">Выбрана: W</div>
               </div>
-              <button class="btn btn-primary" id="btn-save-rt">Save</button>
+              <button class="btn btn-save" id="btn-save-rt">Сохранить</button>
             </div>
 
-            <div class="preset-strip" id="rt-presets">
+            <div class="row wrap mb10" id="rt-presets">
               <button class="chip" data-preset="fps">FPS 0.1</button>
-              <button class="chip" data-preset="cs2">CS2 / Val</button>
-              <button class="chip" data-preset="balanced" id="pr-balanced">Balanced</button>
-              <button class="chip" data-preset="typing" id="pr-typing">Typing</button>
-              <button class="chip" data-preset="safe" id="pr-safe">Deep 2.4</button>
+              <button class="chip" data-preset="cs2">CS2 / Val 0.3</button>
+              <button class="chip" data-preset="balanced">Баланс 1.2</button>
+              <button class="chip" data-preset="typing">Печать 1.8</button>
+              <button class="chip" data-preset="safe">Глубокий 2.4</button>
             </div>
 
-            <div class="control-row">
-              <div class="control-meta">
-                <label for="slider-act" id="lbl-act-point">Actuation point</label>
-                <span class="val mono" id="val-act">0.10 mm</span>
+            <div class="field">
+              <div class="field-top">
+                <label for="slider-act" id="lbl-act-point">Точка срабатывания</label>
+                <strong id="val-act">0.10 мм</strong>
               </div>
-              <div class="slider-wrap">
-                <button class="step-btn" data-target="act" data-delta="-1">−</button>
+              <div class="slider-row">
+                <button class="step-btn" data-target="act" data-delta="-5">−</button>
                 <input type="range" id="slider-act" min="10" max="340" step="1" value="10" />
-                <button class="step-btn" data-target="act" data-delta="1">+</button>
+                <button class="step-btn" data-target="act" data-delta="5">+</button>
               </div>
             </div>
 
-            <div class="rule"></div>
-
-            <div class="toggle-line">
-              <label class="switch">
-                <input type="checkbox" id="chk-rt" />
-                <span class="switch-track"></span>
-                <span class="switch-label" id="lbl-rt-on">Rapid Trigger</span>
-              </label>
-              <label class="check-inline">
-                <input type="checkbox" id="chk-rt-link" checked />
-                <span id="lbl-rt-link">Link ↓ / ↑</span>
-              </label>
+            <div class="field">
+              <div class="field-top">
+                <label class="chk"><input type="checkbox" id="chk-rt" /><span id="lbl-rt-on">Rapid Trigger</span></label>
+                <label class="chk muted"><input type="checkbox" id="chk-rt-link" checked /><span id="lbl-rt-link">Одинаково ↓/↑</span></label>
+              </div>
             </div>
 
-            <div class="control-row" id="row-rt-press">
-              <div class="control-meta">
-                <label for="slider-press" id="lbl-rt-press">Press reset (↓)</label>
-                <span class="val mono" id="val-press">0.10 mm</span>
+            <div class="field">
+              <div class="field-top">
+                <label for="slider-press" id="lbl-rt-press">Чувствительность нажатия (↓)</label>
+                <strong id="val-press">0.10 мм</strong>
               </div>
-              <div class="slider-wrap">
+              <div class="slider-row">
                 <button class="step-btn" data-target="press" data-delta="-1">−</button>
                 <input type="range" id="slider-press" min="8" max="340" step="1" value="10" />
                 <button class="step-btn" data-target="press" data-delta="1">+</button>
               </div>
             </div>
 
-            <div class="control-row" id="row-rt-rel">
-              <div class="control-meta">
-                <label for="slider-rel" id="lbl-rt-rel">Release reset (↑)</label>
-                <span class="val mono" id="val-rel">0.10 mm</span>
+            <div class="field">
+              <div class="field-top">
+                <label for="slider-rel" id="lbl-rt-rel">Чувствительность отпускания (↑)</label>
+                <strong id="val-rel">0.10 мм</strong>
               </div>
-              <div class="slider-wrap">
+              <div class="slider-row">
                 <button class="step-btn" data-target="rel" data-delta="-1">−</button>
                 <input type="range" id="slider-rel" min="8" max="340" step="1" value="10" />
                 <button class="step-btn" data-target="rel" data-delta="1">+</button>
               </div>
             </div>
 
-            <div class="rule"></div>
-
-            <div class="flags-row">
-              <label class="check-inline"><input type="checkbox" id="chk-cont" /><span id="lbl-cont">Continuous RT</span></label>
-              <label class="check-inline"><input type="checkbox" id="chk-bopt" /><span id="lbl-bopt">Bottom damp</span></label>
-              <label class="check-inline"><input type="checkbox" id="chk-ramp" /><span>Rampage</span></label>
-              <label class="check-inline sw-input">
-                <span id="lbl-sw">SW</span>
-                <input type="number" id="num-sw" min="0" max="15" value="3" class="mono" />
-              </label>
+            <div class="row wrap gap14 mt10">
+              <label class="chk"><input type="checkbox" id="chk-cont" /><span id="lbl-cont">Непрерывный RT</span></label>
+              <label class="chk"><input type="checkbox" id="chk-bopt" /><span id="lbl-bopt">Сглаживание дна</span></label>
+              <label class="chk"><input type="checkbox" id="chk-ramp" /><span>Rampage</span></label>
+              <label class="chk muted"><span>SW</span><input type="number" id="num-sw" min="0" max="15" value="3" class="inp num-sm" /></label>
             </div>
           </div>
 
-          <div class="module instrument-module">
-            <div class="module-head">
+          <div class="box">
+            <div class="box-head">
               <div>
-                <h3 id="lbl-monitor-title">Live switch monitor</h3>
-                <span class="sub" id="lbl-monitor-sub">Follows whichever key you press (0x66/0x67).</span>
+                <h3 id="lbl-monitor-title">Живой ход клавиши</h3>
+                <div class="muted" id="lbl-monitor-sub">Нажмите любую клавишу на клавиатуре — покажется здесь.</div>
               </div>
-              <button class="btn" id="btn-stream-toggle">Live test</button>
+              <button class="btn btn-sm" id="btn-stream-toggle">Пауза</button>
             </div>
 
-            <div class="switch-stage">
-              <svg id="switch-svg" viewBox="0 0 210 210" class="switch-svg" aria-label="Hall-effect switch cutaway">
-                <!-- Ruler ticks -->
-                <g class="ruler" font-family="Cascadia Mono, Consolas, monospace" font-size="8.5" fill="#7D7B73">
-                  <line x1="34" y1="30" x2="40" y2="30" stroke="#B5B2A8" />
-                  <text x="30" y="33" text-anchor="end">0.0</text>
-                  <line x1="36" y1="62" x2="40" y2="62" stroke="#C8C5BC" />
-                  <text x="30" y="65" text-anchor="end">0.8</text>
-                  <line x1="34" y1="95" x2="40" y2="95" stroke="#B5B2A8" />
-                  <text x="30" y="98" text-anchor="end">1.7</text>
-                  <line x1="36" y1="127" x2="40" y2="127" stroke="#C8C5BC" />
-                  <text x="30" y="130" text-anchor="end">2.6</text>
-                  <line x1="34" y1="160" x2="40" y2="160" stroke="#B5B2A8" />
-                  <text x="30" y="163" text-anchor="end">3.4</text>
-                </g>
-
-                <!-- Static switch housing -->
-                <rect x="64" y="68" width="90" height="106" rx="6" fill="#E3E1DA" stroke="#B9B6AC" stroke-width="1.2" />
-                <rect x="74" y="76" width="70" height="90" rx="3" fill="#D4D2C9" />
-                <!-- Housing top collar -->
-                <rect x="58" y="64" width="102" height="10" rx="2" fill="#CECCC2" stroke="#AEA99E" stroke-width="1" />
-
-                <!-- PCB & Hall sensor chip at bottom -->
-                <rect x="48" y="176" width="122" height="12" rx="2" fill="#2A2B28" />
-                <rect x="97" y="171" width="24" height="6" rx="1" fill="#E85A1A" opacity="0.9" />
-                <text x="109" y="198" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="8" fill="#7D7B73">HALL SENSOR</text>
-
-                <!-- Dynamic spring -->
-                <path id="svg-spring" d="M98 118 L120 124 L98 130 L120 136 L98 142 L120 148 L98 154 L120 160 L109 166" fill="none" stroke="#85837B" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-
-                <!-- Moving stem + magnet + keycap -->
-                <g id="svg-plunger">
-                  <!-- Keycap -->
-                  <path d="M52 24 L166 24 L172 48 L46 48 Z" fill="#F8F7F4" stroke="#B9B6AC" stroke-width="1.2" />
-                  <path d="M56 24 L162 24 L164 31 L54 31 Z" fill="#FFFFFF" opacity="0.9" />
-                  <text id="svg-cap-label" x="109" y="42" text-anchor="middle" font-family="Segoe UI Variable Text, Segoe UI, sans-serif" font-weight="600" font-size="11" fill="#1A1A18">W</text>
-                  <!-- Stem -->
-                  <rect x="96" y="48" width="26" height="58" rx="2" fill="#6F6E67" />
-                  <!-- Magnet core -->
-                  <rect x="100" y="96" width="18" height="14" rx="1.5" fill="#E85A1A" />
-                  <rect x="100" y="103" width="18" height="7" rx="1" fill="#3B3B37" />
-                </g>
-
-                <!-- Actuation line marker -->
-                <g id="svg-act-marker">
-                  <line x1="42" y1="40" x2="176" y2="40" stroke="#E85A1A" stroke-width="1.5" stroke-dasharray="3 2" />
-                  <rect x="166" y="31" width="38" height="16" rx="3" fill="#E85A1A" />
-                  <text id="svg-act-text" x="185" y="42" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="8.5" fill="#FFFFFF">0.10</text>
-                </g>
-              </svg>
-
-              <div class="telemetry-col">
-                <div class="big-readout">
-                  <span class="mono big-num" id="mon-mm">0.00</span>
-                  <span class="mono big-unit">mm</span>
+            <div class="monitor-wrap">
+              <div class="travel-meter">
+                <div class="meter-track">
+                  <div class="meter-fill" id="meter-fill"></div>
+                  <div class="meter-line" id="meter-line"><span id="meter-act-lbl">0.10</span></div>
                 </div>
-                <div class="mon-key-line">
-                  <strong id="mon-key">W</strong>
-                  <span class="dot-sep">·</span>
-                  <span id="mon-state">Idle</span>
+                <div class="meter-scale">
+                  <span>0.0</span>
+                  <span>1.7</span>
+                  <span>3.4</span>
                 </div>
-                <div class="kv-list mono">
-                  <div><span>Rest</span><b id="mon-rest">—</b></div>
-                  <div><span>Bottom</span><b id="mon-bot">—</b></div>
-                  <div><span>Live</span><b id="mon-live">—</b></div>
-                  <div><span>Drift</span><b id="mon-drift">—</b></div>
-                </div>
-                <canvas id="sparkline" width="220" height="52" class="sparkline"></canvas>
+              </div>
+              <div class="monitor-info">
+                <div class="mon-key" id="mon-key">W</div>
+                <div class="mon-mm"><span id="mon-mm">0.00</span> <small id="mon-unit">мм</small></div>
+                <div class="muted" id="mon-state">Ожидание нажатия</div>
+                <div class="mon-meta" id="mon-meta"></div>
               </div>
             </div>
           </div>
         </div>
-      </div>
+      </section>
+
+      <!-- LIGHTING -->
+      <section class="pane" id="pane-lighting">
+        <div class="cols-2">
+          <div class="box">
+            <div class="box-head">
+              <h3 id="lbl-led-fx">Режим подсветки</h3>
+              <button class="btn btn-save" id="btn-save-led">Сохранить</button>
+            </div>
+            <div class="fx-grid" id="fx-grid"></div>
+
+            <div class="divider"></div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="slider-br" id="lbl-led-br">Яркость</label>
+                <strong id="val-br">5 / 5</strong>
+              </div>
+              <input type="range" id="slider-br" min="1" max="5" step="1" value="5" />
+            </div>
+
+            <div class="field" id="row-led-spd">
+              <div class="field-top">
+                <label for="slider-spd" id="lbl-led-spd">Скорость</label>
+                <strong id="val-spd">3 / 5</strong>
+              </div>
+              <input type="range" id="slider-spd" min="1" max="5" step="1" value="3" />
+            </div>
+
+            <div class="row wrap gap12 mt8">
+              <div class="lang-switch" id="led-dir">
+                <button data-dir="0">→</button>
+                <button data-dir="1">←</button>
+              </div>
+              <label class="chk"><input type="checkbox" id="chk-rainbow" /><span id="lbl-led-rb">Радуга</span></label>
+              <label class="chk"><span id="lbl-fx-col">Цвет:</span><input type="color" id="led-color" value="#ff0000" class="color-inp" /></label>
+            </div>
+          </div>
+
+          <div class="box">
+            <div class="box-head">
+              <div>
+                <h3 id="lbl-perkey">Покраска клавиш</h3>
+                <div class="muted" id="lbl-perkey-sub">Кликайте или ведите мышкой по клавишам выше, потом нажмите «Сохранить».</div>
+              </div>
+            </div>
+
+            <div class="row wrap gap8 mb10">
+              <input type="color" id="brush-color" value="#2563eb" class="color-inp" />
+              <input type="text" id="brush-hex" value="#2563EB" class="inp num-md" />
+              <div class="swatches" id="brush-swatches"></div>
+            </div>
+
+            <div class="row wrap gap6 mb8">
+              <span class="muted" id="lbl-fill">Залить:</span>
+              <button class="chip" data-fill="all" id="fill-all">Все</button>
+              <button class="chip" data-fill="wasd">WASD</button>
+              <button class="chip" data-fill="arrows" id="fill-arrows">Стрелки</button>
+              <button class="chip" data-fill="frow">F1–F12</button>
+              <button class="chip" data-fill="mods" id="fill-mods">Модиф.</button>
+              <button class="chip" data-fill="clear" id="fill-off">Выключить все</button>
+            </div>
+
+            <div class="row wrap gap6 mb8">
+              <span class="muted" id="lbl-grad">Градиент:</span>
+              <input type="color" id="grad-a" value="#2563eb" class="color-inp" />
+              <span class="muted">→</span>
+              <input type="color" id="grad-b" value="#ec4899" class="color-inp" />
+              <button class="chip" id="btn-grad-apply">Применить</button>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="row wrap gap8">
+              <label class="muted" for="sel-color-order" id="lbl-order">Порядок каналов:</label>
+              <select id="sel-color-order" class="inp">
+                <option value="rgb">RGB (обычный)</option>
+                <option value="grb">GRB</option>
+                <option value="bgr">BGR</option>
+                <option value="rbg">RBG</option>
+                <option value="gbr">GBR</option>
+                <option value="brg">BRG</option>
+              </select>
+              <button class="btn btn-sm" id="btn-rgb-test">Тест R / G / B</button>
+            </div>
+            <p class="hint" id="lbl-rgb-help">Если цвета на клавиатуре не совпадают с экраном, нажмите «Тест R / G / B»: F1–F4 должны быть красными, F5–F8 зелёными, F9–F12 синими. Если перепутаны — выберите другой порядок каналов.</p>
+          </div>
+        </div>
+      </section>
 
       <!-- KEYMAP -->
-      <div class="tab-pane" id="pane-keymap">
-        <div class="module">
-          <div class="module-head">
-            <div class="inline-row">
-              <h3 id="lbl-km-title">Keymap</h3>
-              <div class="seg-mini">
-                <button class="active" id="km-base">Base</button>
-                <button id="km-fn">Fn</button>
+      <section class="pane" id="pane-keymap">
+        <div class="box">
+          <div class="box-head">
+            <div class="row wrap gap10">
+              <h3 id="lbl-km-title">Назначение клавиш</h3>
+              <div class="lang-switch">
+                <button class="active" id="km-base">Основной слой</button>
+                <button id="km-fn">Fn-слой</button>
               </div>
-              <span class="sub mono" id="km-current">W → Default</span>
+              <span class="muted" id="km-current">W → по умолчанию</span>
             </div>
-            <div class="inline-row">
-              <button class="btn" id="btn-km-swap">Swap 2</button>
-              <button class="btn" id="btn-km-reset-key">Reset key</button>
-              <button class="btn" id="btn-km-reset-layer">Reset layer</button>
-              <button class="btn btn-primary" id="btn-save-km">Save</button>
+            <div class="row wrap gap6">
+              <button class="btn btn-sm" id="btn-km-swap">Поменять 2</button>
+              <button class="btn btn-sm" id="btn-km-reset-key">Сбросить клавишу</button>
+              <button class="btn btn-sm" id="btn-km-reset-layer">Сбросить слой</button>
+              <button class="btn btn-save" id="btn-save-km">Сохранить</button>
             </div>
           </div>
-          <p class="hint hidden" id="km-fn-warn">Note: some Sonix HE firmware builds ignore Fn-layer overrides (0x16/0x26).</p>
 
-          <div class="km-controls">
-            <div class="mod-row" id="km-mods">
-              <span class="field-lbl" id="lbl-km-mods">Combine:</span>
-            </div>
-            <input type="search" id="km-search" placeholder="Filter keys…" class="input" />
+          <p class="hint hidden" id="km-fn-warn">Примечание: некоторые прошивки игнорируют изменения Fn-слоя.</p>
+
+          <div class="row wrap gap8 mb10" style="justify-content:space-between">
+            <div class="row wrap gap4" id="km-mods"></div>
+            <input type="search" id="km-search" placeholder="Поиск клавиши…" class="inp" />
           </div>
+
           <div class="picker-scroll" id="km-picker"></div>
         </div>
-      </div>
+      </section>
 
-      <!-- ADVANCED KEYS -->
-      <div class="tab-pane" id="pane-advanced">
-        <div class="split-grid">
-          <div class="module">
-            <div class="module-head">
-              <div class="inline-row">
-                <h3 id="lbl-adv-title">Advanced keys</h3>
-                <span class="sub mono" id="adv-count">0 / 40</span>
-              </div>
-              <button class="btn btn-primary" id="btn-save-adv">Save</button>
+      <!-- MACROS -->
+      <section class="pane" id="pane-macros">
+        <div class="box">
+          <div class="box-head">
+            <div class="row wrap gap10">
+              <h3 id="lbl-mac-title">Макросы</h3>
+              <span class="muted" id="mac-mem-text">0 / 4008 Б</span>
             </div>
-            <div class="preset-strip" id="adv-modes">
+            <button class="btn btn-save" id="btn-save-mac">Сохранить</button>
+          </div>
+          <div class="macro-cols">
+            <div>
+              <div class="row mb8" style="justify-content:space-between">
+                <strong id="lbl-mac-list">Список</strong>
+                <button class="btn btn-sm" id="btn-mac-new">+ Создать</button>
+              </div>
+              <div class="list" id="mac-list"></div>
+            </div>
+            <div>
+              <label class="lbl" for="mac-name-input" id="lbl-mac-name">Название</label>
+              <input type="text" id="mac-name-input" class="inp full mb8" />
+              <div class="row gap6 mb10">
+                <button class="btn btn-sm" id="btn-mac-rec">Записать</button>
+                <button class="btn btn-sm" id="btn-mac-clear">Очистить</button>
+              </div>
+              <div class="divider"></div>
+              <label class="lbl" id="lbl-mac-add">Добавить нажатие</label>
+              <div class="row wrap gap6 mb10">
+                <label class="chk"><input type="checkbox" id="mac-add-mouse" /><span id="lbl-mac-mouse">Мышь</span></label>
+                <select id="mac-add-code" class="inp"></select>
+                <input type="number" id="mac-add-delay" min="0" max="5000" value="25" class="inp num-sm" />
+                <button class="btn btn-sm" id="btn-mac-add">Добавить</button>
+              </div>
+              <label class="lbl" id="lbl-mac-norm">Одинаковая пауза (мс)</label>
+              <div class="row gap6 mb10">
+                <input type="number" id="mac-norm-ms" min="0" max="1000" value="15" class="inp num-sm" />
+                <button class="btn btn-sm" id="btn-mac-norm">Применить</button>
+              </div>
+              <label class="lbl" id="lbl-mac-bind">Назначить на выбранную клавишу</label>
+              <div class="row wrap gap6">
+                <select id="mac-bind-mode" class="inp">
+                  <option value="0" id="mac-mode-0">1 раз</option>
+                  <option value="1" id="mac-mode-1">Повтор N</option>
+                  <option value="2" id="mac-mode-2">Переключатель</option>
+                </select>
+                <input type="number" id="mac-bind-rep" min="1" max="255" value="2" class="inp num-sm hidden" />
+                <button class="btn btn-sm" id="btn-mac-bind">Привязать</button>
+              </div>
+            </div>
+            <div>
+              <strong id="lbl-mac-steps" class="block mb8">Шаги</strong>
+              <div class="list" id="mac-events"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ADVANCED -->
+      <section class="pane" id="pane-advanced">
+        <div class="cols-2">
+          <div class="box">
+            <div class="box-head">
+              <div class="row gap8">
+                <h3 id="lbl-adv-title">Расширенные функции</h3>
+                <span class="muted" id="adv-count">0 / 40</span>
+              </div>
+              <button class="btn btn-save" id="btn-save-adv">Сохранить</button>
+            </div>
+            <div class="row wrap gap4 mb10" id="adv-modes">
               <button class="chip active" data-adv="socd">SOCD</button>
               <button class="chip" data-adv="rs">Rappy Snappy</button>
               <button class="chip" data-adv="dks">DKS</button>
@@ -301,329 +367,189 @@
             </div>
             <div id="adv-editor"></div>
           </div>
-
-          <div class="module">
-            <div class="module-head">
-              <h3 id="lbl-adv-list">Active bindings</h3>
+          <div class="box">
+            <div class="box-head">
+              <h3 id="lbl-adv-list">Активные привязки</h3>
             </div>
-            <div class="list-stack" id="adv-list"></div>
+            <div class="list" id="adv-list"></div>
           </div>
         </div>
-      </div>
-
-      <!-- MACROS -->
-      <div class="tab-pane" id="pane-macros">
-        <div class="module">
-          <div class="module-head">
-            <div class="inline-row">
-              <h3 id="lbl-mac-title">Macro studio</h3>
-              <div class="mem-meter">
-                <div class="mem-bar"><i id="mac-mem-fill"></i></div>
-                <span class="mono sub" id="mac-mem-text">0 / 4008 B</span>
-              </div>
-            </div>
-            <button class="btn btn-primary" id="btn-save-mac">Save</button>
-          </div>
-          <div class="macro-grid">
-            <div class="macro-col">
-              <div class="col-head">
-                <span class="field-lbl" id="lbl-mac-list">Macros</span>
-                <button class="chip" id="btn-mac-new">+ New</button>
-              </div>
-              <div class="list-stack" id="mac-list"></div>
-            </div>
-            <div class="macro-col">
-              <label class="field-lbl" id="lbl-mac-name">Name</label>
-              <input type="text" id="mac-name-input" class="input" />
-              <div class="inline-row mt8">
-                <button class="btn" id="btn-mac-rec">Record</button>
-                <button class="btn" id="btn-mac-clear">Clear</button>
-              </div>
-              <div class="rule"></div>
-              <label class="field-lbl" id="lbl-mac-add">Add step</label>
-              <div class="inline-row wrap">
-                <label class="check-inline"><input type="checkbox" id="mac-add-mouse" /><span id="lbl-mac-mouse">Mouse</span></label>
-                <select id="mac-add-code" class="input"></select>
-                <input type="number" id="mac-add-delay" min="0" max="5000" value="25" class="input mono w72" />
-                <button class="chip" id="btn-mac-add">+ Tap</button>
-              </div>
-              <div class="rule"></div>
-              <label class="field-lbl" id="lbl-mac-norm">Uniform delay (ms)</label>
-              <div class="inline-row">
-                <input type="number" id="mac-norm-ms" min="0" max="1000" value="15" class="input mono w72" />
-                <button class="chip" id="btn-mac-norm">Apply</button>
-              </div>
-              <div class="rule"></div>
-              <label class="field-lbl" id="lbl-mac-bind">Bind to selected key</label>
-              <div class="inline-row wrap">
-                <select id="mac-bind-mode" class="input">
-                  <option value="0">Once</option>
-                  <option value="1">Repeat N</option>
-                  <option value="2">Toggle</option>
-                </select>
-                <input type="number" id="mac-bind-rep" min="1" max="255" value="2" class="input mono w64 hidden" />
-                <button class="chip" id="btn-mac-bind">Bind</button>
-              </div>
-            </div>
-            <div class="macro-col">
-              <div class="col-head">
-                <span class="field-lbl" id="lbl-mac-steps">Timeline</span>
-              </div>
-              <div class="list-stack" id="mac-events"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- LIGHTING -->
-      <div class="tab-pane" id="pane-lighting">
-        <div class="split-grid">
-          <div class="module">
-            <div class="module-head">
-              <h3 id="lbl-led-fx">Hardware effects</h3>
-              <button class="btn btn-primary" id="btn-save-led">Save</button>
-            </div>
-            <div class="fx-grid" id="fx-grid"></div>
-            <div class="rule"></div>
-            <div class="control-row">
-              <div class="control-meta">
-                <label id="lbl-led-br">Brightness</label>
-                <span class="val mono" id="val-br">5 / 5</span>
-              </div>
-              <input type="range" id="slider-br" min="1" max="5" step="1" value="5" />
-            </div>
-            <div class="control-row" id="row-led-spd">
-              <div class="control-meta">
-                <label id="lbl-led-spd">Speed</label>
-                <span class="val mono" id="val-spd">3 / 5</span>
-              </div>
-              <input type="range" id="slider-spd" min="1" max="5" step="1" value="3" />
-            </div>
-            <div class="inline-row wrap mt8">
-              <div class="seg-mini" id="led-dir">
-                <button data-dir="0">→</button>
-                <button data-dir="1">←</button>
-              </div>
-              <label class="switch">
-                <input type="checkbox" id="chk-rainbow" />
-                <span class="switch-track"></span>
-                <span class="switch-label" id="lbl-led-rb">Multicolor</span>
-              </label>
-              <input type="color" id="led-color" value="#e85a1a" class="color-well" />
-            </div>
-          </div>
-
-          <div class="module">
-            <div class="module-head">
-              <div>
-                <h3 id="lbl-perkey">Per-key color</h3>
-                <span class="sub" id="lbl-perkey-sub">Turn Brush on and paint across keys above.</span>
-              </div>
-              <button class="btn" id="btn-brush">Brush off</button>
-            </div>
-            <div class="inline-row wrap mt8">
-              <input type="color" id="brush-color" value="#e85a1a" class="color-well" />
-              <input type="text" id="brush-hex" value="#E85A1A" class="input mono w90" />
-              <div class="swatches" id="brush-swatches"></div>
-            </div>
-            <div class="preset-strip mt10">
-              <span class="field-lbl" id="lbl-fill">Fill:</span>
-              <button class="chip" data-fill="all">All</button>
-              <button class="chip" data-fill="wasd">WASD</button>
-              <button class="chip" data-fill="arrows">Arrows</button>
-              <button class="chip" data-fill="frow">F1–F12</button>
-              <button class="chip" data-fill="mods">Mods</button>
-              <button class="chip" data-fill="clear">Off</button>
-            </div>
-            <div class="inline-row wrap mt10">
-              <span class="field-lbl" id="lbl-grad">Gradient:</span>
-              <input type="color" id="grad-a" value="#e85a1a" class="color-well" />
-              <span class="sub">→</span>
-              <input type="color" id="grad-b" value="#1a1a18" class="color-well" />
-              <button class="chip" id="btn-grad-apply">Apply</button>
-            </div>
-            <div class="preset-strip mt10" id="rgb-presets">
-              <span class="field-lbl" id="lbl-themes">Themes:</span>
-              <button class="chip" data-theme="braun">Braun</button>
-              <button class="chip" data-theme="warm">Warm</button>
-              <button class="chip" data-theme="ice">Ice</button>
-              <button class="chip" data-theme="focus">FPS Focus</button>
-              <button class="chip" data-theme="cyber">Cobalt</button>
-            </div>
-            <p class="hint mt10" id="led-quirk-note">Note: AK820 MAX HE v1.06 firmware always reads back RGB as white on 0x13 — your chosen effect color is kept locally and still sent to hardware on Save.</p>
-          </div>
-        </div>
-      </div>
+      </section>
 
       <!-- CALIBRATION -->
-      <div class="tab-pane" id="pane-calibration">
-        <div class="split-grid">
-          <div class="module">
-            <div class="module-head">
+      <section class="pane" id="pane-calibration">
+        <div class="cols-2">
+          <div class="box">
+            <div class="box-head">
               <div>
-                <h3 id="lbl-cal-title">Sensor calibration</h3>
-                <span class="sub mono" id="cal-summary">0 / 82 calibrated</span>
+                <h3 id="lbl-cal-title">Калибровка датчиков</h3>
+                <div class="muted" id="cal-summary">Нажмите «Начать калибровку», чтобы проверить все 82 клавиши.</div>
               </div>
-              <div class="inline-row">
-                <button class="btn" id="btn-cal-clear">Clear</button>
-                <button class="btn btn-solid" id="btn-cal-toggle">Start calibration</button>
+              <div class="row gap6">
+                <button class="btn btn-sm" id="btn-cal-clear">Сброс</button>
+                <button class="btn btn-blue" id="btn-cal-toggle">Начать калибровку</button>
               </div>
             </div>
-            <p class="hint" id="cal-hint">Reads all 82 magnetic sensors round-robin (0x64/0x65). Typing pauses while active — press every key fully down, then click Save &amp; finish.</p>
-            <div class="confirm-bar hidden" id="cal-confirm">
-              <span id="cal-confirm-text">Clear stored calibration? Backup is saved first.</span>
-              <button class="btn btn-danger" id="btn-cal-confirm-yes">Confirm</button>
-              <button class="btn" id="btn-cal-confirm-no">Cancel</button>
+            <p class="hint" id="cal-hint">Во время калибровки печать отключается. Нажмите каждую жёлтую клавишу до самого упора, чтобы она стала зелёной, потом нажмите «Готово».</p>
+            <div class="row wrap gap12 mt8" id="cal-legend">
+              <span><i class="dot green"></i><span id="lg-ok">Откалибрована</span></span>
+              <span><i class="dot amber"></i><span id="lg-un">Не откалибрована</span></span>
+              <span><i class="dot red"></i><span id="lg-dr">Дрейф</span></span>
             </div>
-            <div class="legend-row">
-              <span><i class="dot green"></i><em id="lg-ok">Calibrated</em></span>
-              <span><i class="dot amber"></i><em id="lg-un">Uncalibrated</em></span>
-              <span><i class="dot red"></i><em id="lg-dr">Drift &gt; 12 ADC</em></span>
+            <div class="warn-box hidden" id="cal-confirm">
+              <span id="cal-confirm-text">Сбросить калибровку? Перед этим сохранится бэкап.</span>
+              <button class="btn btn-danger btn-sm" id="btn-cal-confirm-yes">Да, сбросить</button>
+              <button class="btn btn-sm" id="btn-cal-confirm-no">Отмена</button>
             </div>
+            <p class="hint hidden" id="cal-uncal-list"></p>
           </div>
 
-          <div class="module">
-            <div class="module-head">
-              <h3 id="cal-key-title">Key W · id 34</h3>
-              <span class="sub mono" id="cal-packets">0 packets</span>
+          <div class="box">
+            <div class="box-head">
+              <h3 id="cal-key-title">Клавиша W</h3>
+              <span class="muted" id="cal-packets"></span>
             </div>
-            <div class="kv-grid mono" id="cal-telemetry">
-              <div><span id="cal-l-st">Status</span><b id="cal-st">—</b></div>
-              <div><span id="cal-l-rest">Rest ADC</span><b id="cal-rest">—</b></div>
-              <div><span id="cal-l-bot">Bottom ADC</span><b id="cal-bot">—</b></div>
-              <div><span id="cal-l-live">Live ADC</span><b id="cal-live">—</b></div>
-              <div><span id="cal-l-trv">Travel</span><b id="cal-trv">—</b></div>
-              <div><span id="cal-l-drift">Rest drift</span><b id="cal-drift">—</b></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- PROFILES & BACKUPS -->
-      <div class="tab-pane" id="pane-profiles">
-        <div class="split-grid">
-          <div class="module">
-            <div class="module-head">
-              <h3 id="lbl-prof-title">Profiles</h3>
-              <div class="inline-row">
-                <button class="chip" id="btn-prof-import">Import</button>
-                <button class="chip" id="btn-prof-folder">Folder</button>
-              </div>
-            </div>
-            <div class="inline-row mt8">
-              <input type="text" id="prof-name" placeholder="Profile name (e.g. CS2)" class="input grow" />
-              <button class="btn btn-solid" id="btn-prof-save">Save current</button>
-            </div>
-            <div class="list-stack mt10" id="prof-list"></div>
-          </div>
-
-          <div class="module">
-            <div class="module-head">
-              <h3 id="lbl-bkp-title">Backups</h3>
-              <div class="inline-row">
-                <button class="chip" id="btn-bkp-refresh">Refresh</button>
-                <button class="chip" id="btn-bkp-folder">Folder</button>
-              </div>
-            </div>
-            <div class="list-stack mt10" id="bkp-list"></div>
+            <table class="kv-table">
+              <tr><td id="cal-l-st">Статус</td><td id="cal-st">—</td></tr>
+              <tr><td id="cal-l-trv">Ход</td><td id="cal-trv">—</td></tr>
+              <tr><td id="cal-l-rest">Покой ADC</td><td id="cal-rest">—</td></tr>
+              <tr><td id="cal-l-bot">Дно ADC</td><td id="cal-bot">—</td></tr>
+              <tr><td id="cal-l-live">Текущий ADC</td><td id="cal-live">—</td></tr>
+              <tr><td id="cal-l-drift">Дрейф</td><td id="cal-drift">—</td></tr>
+            </table>
           </div>
         </div>
-      </div>
+      </section>
 
-      <!-- SYSTEM & DIAGNOSTICS -->
-      <div class="tab-pane" id="pane-system">
-        <div class="sys-grid">
-          <div class="module">
-            <div class="module-head">
-              <h3 id="lbl-hw-title">Hardware settings</h3>
-              <button class="btn btn-primary" id="btn-save-settings">Save</button>
+      <!-- PROFILES -->
+      <section class="pane" id="pane-profiles">
+        <div class="cols-2">
+          <div class="box">
+            <div class="box-head">
+              <h3 id="lbl-prof-title">Профили</h3>
+              <div class="row gap6">
+                <button class="btn btn-sm" id="btn-prof-import">Импорт</button>
+                <button class="btn btn-sm" id="btn-prof-folder">Папка</button>
+              </div>
             </div>
-            <label class="field-lbl" id="lbl-poll">Polling rate</label>
-            <div class="seg-mini mt4" id="poll-rates">
-              <button data-poll="3">1000 Hz</button>
-              <button data-poll="5">4000 Hz</button>
-              <button data-poll="6">8000 Hz</button>
+            <div class="row gap6 mb10">
+              <input type="text" id="prof-name" placeholder="Название (например, CS2)" class="inp grow" />
+              <button class="btn btn-blue" id="btn-prof-save">Сохранить</button>
             </div>
-            <div class="control-row mt10">
-              <div class="control-meta">
-                <label id="lbl-sleep">Sleep timeout</label>
-                <span class="val mono" id="val-sleep">5 min</span>
+            <div class="list" id="prof-list"></div>
+          </div>
+
+          <div class="box">
+            <div class="box-head">
+              <h3 id="lbl-bkp-title">Резервные копии</h3>
+              <div class="row gap6">
+                <button class="btn btn-sm" id="btn-bkp-refresh">Обновить</button>
+                <button class="btn btn-sm" id="btn-bkp-folder">Папка</button>
+              </div>
+            </div>
+            <div class="list" id="bkp-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SYSTEM / SETTINGS -->
+      <section class="pane" id="pane-system">
+        <div class="cols-2">
+          <div class="box">
+            <div class="box-head">
+              <h3 id="lbl-hw-title">Параметры клавиатуры</h3>
+              <button class="btn btn-save" id="btn-save-settings">Сохранить</button>
+            </div>
+            <div class="field">
+              <div class="field-top">
+                <label id="lbl-poll">Частота опроса</label>
+              </div>
+              <div class="lang-switch" id="poll-rates">
+                <button data-poll="3">1000 Гц</button>
+                <button data-poll="5">4000 Гц</button>
+                <button data-poll="6">8000 Гц</button>
+              </div>
+            </div>
+            <div class="field">
+              <div class="field-top">
+                <label for="slider-sleep" id="lbl-sleep">Сон (минут)</label>
+                <strong id="val-sleep">5 мин</strong>
               </div>
               <input type="range" id="slider-sleep" min="0" max="30" step="1" value="5" />
             </div>
-            <div class="control-row">
-              <div class="control-meta">
-                <label id="lbl-dz-top">Top dead zone</label>
-                <span class="val mono" id="val-dz-top">0.30 mm</span>
+            <div class="field">
+              <div class="field-top">
+                <label for="slider-dz-top" id="lbl-dz-top">Верхняя мёртвая зона</label>
+                <strong id="val-dz-top">0.30 мм</strong>
               </div>
               <input type="range" id="slider-dz-top" min="0" max="100" step="1" value="30" />
             </div>
-            <div class="control-row">
-              <div class="control-meta">
-                <label id="lbl-dz-bot">Bottom dead zone</label>
-                <span class="val mono" id="val-dz-bot">0.30 mm</span>
+            <div class="field">
+              <div class="field-top">
+                <label for="slider-dz-bot" id="lbl-dz-bot">Нижняя мёртвая зона</label>
+                <strong id="val-dz-bot">0.30 мм</strong>
               </div>
               <input type="range" id="slider-dz-bot" min="0" max="100" step="1" value="30" />
             </div>
-            <div class="stack-toggles mt8">
-              <label class="switch"><input type="checkbox" id="chk-stab" /><span class="switch-track"></span><span class="switch-label" id="lbl-stab">Stability mode</span></label>
-              <label class="switch"><input type="checkbox" id="chk-adap" /><span class="switch-track"></span><span class="switch-label" id="lbl-adap">Adaptive calibration</span></label>
-              <label class="switch"><input type="checkbox" id="chk-wake" /><span class="switch-track"></span><span class="switch-label" id="lbl-wake">All-key wake</span></label>
+            <div class="col gap6 mt8">
+              <label class="chk"><input type="checkbox" id="chk-stab" /><span id="lbl-stab">Режим стабильности</span></label>
+              <label class="chk"><input type="checkbox" id="chk-adap" /><span id="lbl-adap">Адаптивная калибровка</span></label>
+              <label class="chk"><input type="checkbox" id="chk-wake" /><span id="lbl-wake">Пробуждение любой клавишей</span></label>
             </div>
-            <div class="rule"></div>
-            <label class="field-lbl" id="lbl-reset">Reset memory (0x0F)</label>
-            <div class="inline-row wrap mt4">
-              <button class="chip" data-reset="1">Keys / RT / DKS</button>
-              <button class="chip" data-reset="2">RGB</button>
-              <button class="chip" data-reset="4">Macros</button>
-              <button class="chip" data-reset="5">Calibration</button>
-              <button class="chip chip-danger" data-reset="255">Factory reset</button>
+            <div class="divider"></div>
+            <div class="lbl mb6" id="lbl-reset">Сброс памяти</div>
+            <div class="row wrap gap6">
+              <button class="btn btn-sm" data-reset="1" id="rst-keys">Клавиши и RT</button>
+              <button class="btn btn-sm" data-reset="2" id="rst-rgb">Подсветка</button>
+              <button class="btn btn-sm" data-reset="4" id="rst-mac">Макросы</button>
+              <button class="btn btn-sm" data-reset="5" id="rst-cal">Калибровка</button>
+              <button class="btn btn-sm btn-danger-outline" data-reset="255" id="rst-all">Полный сброс</button>
             </div>
-            <div class="confirm-bar hidden mt8" id="reset-confirm">
-              <span id="reset-confirm-text">Confirm reset?</span>
-              <button class="btn btn-danger" id="btn-reset-yes">Confirm</button>
-              <button class="btn" id="btn-reset-no">Cancel</button>
+            <div class="warn-box hidden" id="reset-confirm">
+              <span id="reset-confirm-text"></span>
+              <button class="btn btn-danger btn-sm" id="btn-reset-yes">Подтвердить</button>
+              <button class="btn btn-sm" id="btn-reset-no">Отмена</button>
             </div>
           </div>
 
-          <div class="stack-col">
-            <div class="module">
-              <div class="module-head">
-                <h3 id="lbl-app-title">Application</h3>
-                <span class="sub mono" id="app-version">v0.4.0</span>
+          <div class="col gap12">
+            <div class="box">
+              <div class="box-head">
+                <h3 id="lbl-app-title">Приложение</h3>
+                <span class="muted" id="app-version">v0.5.0</span>
               </div>
-              <div class="stack-toggles">
-                <label class="switch"><input type="checkbox" id="chk-autobkp" /><span class="switch-track"></span><span class="switch-label" id="lbl-autobkp">Auto-backup before resets</span></label>
-                <label class="switch"><input type="checkbox" id="chk-tray" /><span class="switch-track"></span><span class="switch-label" id="lbl-tray">Minimize to tray on close</span></label>
-                <label class="switch"><input type="checkbox" id="chk-autostart" /><span class="switch-track"></span><span class="switch-label" id="lbl-autostart">Start with Windows</span></label>
-                <label class="switch"><input type="checkbox" id="chk-autoupdate" /><span class="switch-track"></span><span class="switch-label" id="lbl-autoupdate">Auto-check GitHub updates</span></label>
+              <div class="col gap6 mb10">
+                <label class="chk"><input type="checkbox" id="chk-autobkp" /><span id="lbl-autobkp">Автобэкап перед сбросом</span></label>
+                <label class="chk"><input type="checkbox" id="chk-tray" /><span id="lbl-tray">Сворачивать в трей при закрытии</span></label>
+                <label class="chk"><input type="checkbox" id="chk-autostart" /><span id="lbl-autostart">Запускать с Windows</span></label>
+                <label class="chk"><input type="checkbox" id="chk-autoupdate" /><span id="lbl-autoupdate">Проверять обновления с GitHub</span></label>
               </div>
-              <div class="inline-row wrap mt10">
-                <button class="chip" id="btn-check-update">Check updates</button>
-                <button class="chip" id="btn-toggle-demo">Demo mode</button>
-                <span class="sub mono" id="update-msg"></span>
+              <div class="row wrap gap8">
+                <button class="btn btn-sm" id="btn-check-update">Проверить обновления</button>
+                <button class="btn btn-sm" id="btn-toggle-demo">Демо-режим</button>
+                <span class="muted" id="update-msg"></span>
               </div>
-              <div class="mem-bar mt6 hidden" id="update-bar"><i id="update-bar-fill"></i></div>
+              <div class="progress hidden mt8" id="update-bar"><i id="update-bar-fill"></i></div>
             </div>
 
-            <div class="module">
-              <div class="module-head">
-                <h3 id="lbl-diag-title">Diagnostics &amp; raw HID</h3>
-                <button class="chip" id="btn-copy-report">Copy report</button>
+            <div class="box">
+              <div class="box-head">
+                <h3 id="lbl-diag-title">Диагностика (HID)</h3>
+                <button class="btn btn-sm" id="btn-copy-report">Копировать отчёт</button>
               </div>
-              <div class="mono sub" id="diag-info">—</div>
-              <div class="preset-strip mt8" id="diag-regions"></div>
-              <pre class="hex-box mono" id="diag-hex"></pre>
-              <div class="inline-row mt8">
-                <input type="text" id="raw-input" class="input mono grow" value="AA 10 30 00 00 00 01 00" />
-                <button class="btn" id="btn-raw-send">Send</button>
+              <div class="muted mb8 mono" id="diag-info">—</div>
+              <div class="row wrap gap4 mb6" id="diag-regions"></div>
+              <pre class="hex-box" id="diag-hex"></pre>
+              <div class="row gap6 mt8">
+                <input type="text" id="raw-input" class="inp mono grow" value="AA 10 30 00 00 00 01 00" />
+                <button class="btn btn-sm" id="btn-raw-send">Отправить</button>
               </div>
-              <pre class="hex-box mono raw-log" id="raw-log"></pre>
+              <pre class="hex-box raw-log" id="raw-log"></pre>
             </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
   </main>
 
   <div class="toast hidden" id="toast"></div>

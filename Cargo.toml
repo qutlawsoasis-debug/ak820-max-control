@@ -1,6 +1,6 @@
 [package]
 name = "ak820-max-control"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "Industrial-grade native configurator & CLI for AJAZZ AK820 MAX HE (0C45:80B1) and compatible Sonix Hall-Effect keyboards"
 license = "MIT"

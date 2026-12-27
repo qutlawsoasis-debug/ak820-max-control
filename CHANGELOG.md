@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0 (2026-12-27)
+
+### Plain, clear UI overhaul + real hardware fixes
+- Rebuilt the frontend into a **simple, flat, shadow-free desktop utility** (plain white/gray `#FFFFFF` / `#F5F6F8`, standard `#2563EB` blue accent, no decorative bevels, no 82 orange dots, no clipped header/tabs even at `960px` width).
+- **Actuation live monitor now starts automatically (`0x66`)** when opening the tab (no hidden button to click first) and restarts cleanly after saving RT changes. Fixed bogus firmware step-tracker readings above full stroke (`3.98 / 3.4 mm`) by falling back to raw ADC ratio (`rest_adc / bottom_adc / live_adc`).
+- **Lighting fixes:**
+  - Replaced misleading `#1A1A18` swatch (which lit real LEDs dim warm yellow!) with true `#000000` (OFF).
+  - Clicking or dragging on keys on the Lighting tab paints immediately — no hidden separate brush toggle.
+  - Added **RGB channel order selector (`RGB` / `GRB` / `BGR` / `RBG` / `GBR` / `BRG`, persisted in `config.json`)** plus a one-click **`Test R / G / B`** button (`F1–F4` red, `F5–F8` green, `F9–F12` blue) to verify LED channel order on any hardware revision.
+- **Calibration fixes:**
+  - Eliminated wild 82-key ADC flicker by throttling repaints to ~15 FPS and showing live travel `mm` only while a key is actively pressed (`> 0.20 mm`).
+  - Explicitly lists which keys are not calibrated yet (amber).
+  - Clears stale pressed bars when stopping calibration.
+- Completed plain Russian localization across all tabs (no leftover English labels).
+
 ## 0.4.0 (2026-12-27)
 
 ### Complete UI & architecture overhaul

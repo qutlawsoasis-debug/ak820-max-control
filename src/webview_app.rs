@@ -200,6 +200,7 @@ fn cfg_json(cfg: &AppConfig) -> Value {
         "close_to_tray": cfg.close_to_tray,
         "check_updates": cfg.check_updates,
         "start_in_demo": cfg.start_in_demo,
+        "color_order": cfg.color_order,
         "autostart": storage::is_autostart_enabled(),
     })
 }
@@ -373,7 +374,7 @@ pub fn run(opts: LaunchOptions) -> Result<()> {
     let ipc_proxy = proxy.clone();
     let webview = WebViewBuilder::new()
         .with_html(bundled_html())
-        .with_background_color((234, 233, 228, 255))
+        .with_background_color((245, 246, 248, 255))
         .with_devtools(cfg!(debug_assertions))
         .with_ipc_handler(move |req| {
             let _ = ipc_proxy.send_event(UserEvent::Ipc(req.body().to_string()));
@@ -685,6 +686,12 @@ pub fn run(opts: LaunchOptions) -> Result<()> {
                                 }
                                 if let Some(b) = obj.get("start_in_demo").and_then(|v| v.as_bool()) {
                                     cfg.start_in_demo = b;
+                                }
+                                if let Some(co) = obj.get("color_order").and_then(|v| v.as_str()) {
+                                    let norm = co.to_lowercase();
+                                    if matches!(norm.as_str(), "rgb" | "grb" | "bgr" | "rbg" | "gbr" | "brg") {
+                                        cfg.color_order = norm;
+                                    }
                                 }
                                 let _ = storage::save_config(&cfg);
                             }

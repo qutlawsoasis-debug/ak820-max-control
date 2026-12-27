@@ -15,6 +15,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_rgb() -> String {
+    "rgb".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub lang: Lang,
@@ -27,6 +31,8 @@ pub struct AppConfig {
     pub active_profile: Option<String>,
     #[serde(default)]
     pub macro_names: Vec<String>,
+    #[serde(default = "default_rgb")]
+    pub color_order: String,
 }
 
 impl Default for AppConfig {
@@ -40,6 +46,7 @@ impl Default for AppConfig {
             start_in_demo: false,
             active_profile: None,
             macro_names: vec![],
+            color_order: default_rgb(),
         }
     }
 }
