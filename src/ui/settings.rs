@@ -8,6 +8,18 @@ use crate::i18n::Lang;
 use crate::storage::{self, AppConfig};
 use crate::theme::{section_frame, Palette, ThemeMode};
 use crate::ui::widgets::{chip, divider, filled_slider, heading, primary_button, status_dot, toggle_switch};
+use crate::updater::{self, ReleaseInfo};
+
+#[derive(Debug, Clone)]
+pub enum UpdateStatus {
+    Idle,
+    Checking,
+    UpToDate,
+    Available(ReleaseInfo),
+    Downloading { version: String, downloaded: u64, total: u64 },
+    Restarting,
+    Error(String),
+}
 
 pub struct SettingsState {
     pub pending_reset: Option<(u8, String)>,
@@ -25,6 +37,8 @@ pub enum SettingsAction {
     Reset(u8),
     ConfigChanged,
     ToggleDemo(bool),
+    CheckUpdates,
+    InstallUpdate(ReleaseInfo),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -37,6 +51,7 @@ pub fn show(
     meta: Option<&ConnectedDeviceMeta>,
     cfg: &mut AppConfig,
     settings_dirty: &mut bool,
+    update_status: &UpdateStatus,
 ) -> SettingsAction {
     let mut action = SettingsAction::None;
     let mut s = decode_settings(&dump.settings);
@@ -200,6 +215,80 @@ pub fn show(
                 let is_demo = meta.map(|m| m.is_demo).unwrap_or(false);
                 if chip(ui, p, if is_demo { lang.t("Connect real keyboard", "Подключить клавиатуру") } else { lang.t("Switch to demo mode", "Демо-режим") }, false).clicked() {
                     action = SettingsAction::ToggleDemo(!is_demo);
+                }
+            });
+
+            ui.add_space(8.0);
+
+            section_frame(p).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    heading(ui, p, lang.t("Updates", "Обновления"));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            egui::RichText::new(format!("v{}", updater::CURRENT_VERSION))
+                                .font(egui::FontId::monospace(11.5))
+                                .color(p.text_muted),
+                        );
+                    });
+                });
+                divider(ui, p);
+
+                if toggle_switch(ui, p, &mut cfg.check_updates, lang.t("Check GitHub releases automatically", "Проверять обновления автоматически")) {
+                    action = SettingsAction::ConfigChanged;
+                }
+                ui.add_space(6.0);
+
+                match update_status {
+                    UpdateStatus::Idle => {
+                        if chip(ui, p, lang.t("Check now", "Проверить сейчас"), false).clicked() {
+                            action = SettingsAction::CheckUpdates;
+                        }
+                    }
+                    UpdateStatus::Checking => {
+                        ui.horizontal(|ui| {
+                            status_dot(ui, p.accent, 6.0);
+                            ui.label(egui::RichText::new(lang.t("Checking GitHub...", "Проверяем GitHub...")).size(12.0).color(p.text_secondary));
+                        });
+                    }
+                    UpdateStatus::UpToDate => {
+                        ui.horizontal(|ui| {
+                            status_dot(ui, p.green, 6.0);
+                            ui.label(egui::RichText::new(lang.t("Up to date", "Установлена последняя версия")).size(12.0).color(p.green));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if chip(ui, p, lang.t("Check again", "Проверить"), false).clicked() {
+                                    action = SettingsAction::CheckUpdates;
+                                }
+                            });
+                        });
+                    }
+                    UpdateStatus::Available(info) => {
+                        ui.horizontal(|ui| {
+                            status_dot(ui, p.accent, 7.0);
+                            ui.label(egui::RichText::new(format!("{} v{}", lang.t("Available:", "Доступно:"), info.version)).color(p.text));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if primary_button(ui, p, lang.t("Install & restart", "Обновить и перезапустить"), true).clicked() {
+                                    action = SettingsAction::InstallUpdate(info.clone());
+                                }
+                                ui.hyperlink_to(lang.t("Notes", "Изменения"), &info.html_url);
+                            });
+                        });
+                    }
+                    UpdateStatus::Downloading { version, downloaded, total } => {
+                        let frac = if *total > 0 { (*downloaded as f32 / *total as f32).clamp(0.0, 1.0) } else { 0.0 };
+                        ui.label(egui::RichText::new(format!("{} v{version}… {:.1} / {:.1} MB", lang.t("Downloading", "Загрузка"), *downloaded as f64 / 1_048_576.0, *total as f64 / 1_048_576.0)).size(11.5).color(p.text_secondary));
+                        let (bar, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 6.0), egui::Sense::hover());
+                        ui.painter().rect_filled(bar, egui::CornerRadius::same(3), p.surface_raised);
+                        ui.painter().rect_filled(egui::Rect::from_min_size(bar.min, egui::vec2(bar.width() * frac, 6.0)), egui::CornerRadius::same(3), p.accent);
+                    }
+                    UpdateStatus::Restarting => {
+                        ui.label(egui::RichText::new(lang.t("Verified SHA-256. Restarting...", "SHA-256 проверен. Перезапуск...")).color(p.green).size(12.0));
+                    }
+                    UpdateStatus::Error(err) => {
+                        ui.label(egui::RichText::new(err).color(p.red).size(11.5));
+                        if chip(ui, p, lang.t("Retry", "Повторить"), false).clicked() {
+                            action = SettingsAction::CheckUpdates;
+                        }
+                    }
                 }
             });
 

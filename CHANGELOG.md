@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 (2026-12-27)
+
+### Added
+- **GitHub auto-updater** with strict **SHA-256 verification** (`ureq` + `rustls` + `sha2`).
+- Checks GitHub Releases automatically in the background on startup (toggleable in **Settings → Updates**).
+- One-click **Update** button in the top bar (shown only when a newer release exists) and **Settings → Updates** card with live download progress bar, release notes link, atomic executable swap, automatic restart, and `.old` cleanup on next launch.
+- Dynamic sidebar version label driven from `CARGO_PKG_VERSION`.
+
 ## 0.2.0 (2026-12-27)
 
 ### Bug fixes

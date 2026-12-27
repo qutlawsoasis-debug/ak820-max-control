@@ -11,12 +11,18 @@ use crate::device::RegionDump;
 use crate::i18n::Lang;
 use crate::theme::ThemeMode;
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub lang: Lang,
     pub theme: ThemeMode,
     pub close_to_tray: bool,
     pub auto_backup: bool,
+    #[serde(default = "default_true")]
+    pub check_updates: bool,
     pub start_in_demo: bool,
     pub active_profile: Option<String>,
     #[serde(default)]
@@ -30,6 +36,7 @@ impl Default for AppConfig {
             theme: ThemeMode::Dark,
             close_to_tray: false,
             auto_backup: true,
+            check_updates: true,
             start_in_demo: false,
             active_profile: None,
             macro_names: vec![],

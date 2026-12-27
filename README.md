@@ -30,6 +30,7 @@ The stock web driver is clunky, online-only, and inconvenient for daily tuning. 
 | **Profiles & Auto-Backups** | Host-side profiles (keys + RT + DKS + RGB + macros + settings) with JSON import/export, plus automatic timestamped backups on first connect and before every reset or restore. |
 | **Hardware Settings** | USB polling rate (`1000` / `4000` / `8000 Hz`), sleep timeout (`0–30 min`), top & bottom dead zones (`0.00–1.00 mm`), stability mode, adaptive calibration, all-key wake, partial/full resets (`0x0F`), dark/light theme, EN/RU toggle, system tray, Windows autostart. |
 | **Diagnostics & Raw HID** | USB/HID descriptors, decoded Device Info (`0x10`), region hex inspector with diff indicator, raw `0xAA` packet sender, and one-click GitHub Support Report copy. |
+| **Auto-Updater** | Background GitHub Releases check (toggleable), one-click download with progress bar, strict **SHA-256 verification**, atomic binary swap, and auto-restart. |
 | **Built-in CLI** | Script everything from the same binary (`list`, `info`, `dump`, `restore`, `led`, `rt`, `stream`, `raw`). |
 
 <p align="center">

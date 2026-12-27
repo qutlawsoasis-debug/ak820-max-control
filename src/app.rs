@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, CornerRadius, Margin, Pos2, Rect, Stroke, Vec2};
@@ -15,7 +16,9 @@ use crate::storage::{self, AppConfig};
 use crate::theme::{self, semibold_font, Palette, ThemeMode};
 use crate::tray::{AppTray, TrayAction};
 use crate::ui;
+use crate::ui::settings::UpdateStatus;
 use crate::ui::widgets::{chip, primary_button, status_dot};
+use crate::updater::{self, UpdateEvent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavTab {
@@ -89,6 +92,8 @@ pub struct Ak820App {
 
     toast: Option<Toast>,
     tray: Option<AppTray>,
+    update_rx: Option<Receiver<UpdateEvent>>,
+    update_status: UpdateStatus,
     allow_close: bool,
     screenshot_path: Option<PathBuf>,
     screenshot_frames: u32,
@@ -128,6 +133,11 @@ impl Ak820App {
         } else {
             None
         };
+        let update_rx = if screenshot_path.is_none() && cfg.check_updates {
+            Some(updater::spawn_check(true))
+        } else {
+            None
+        };
 
         Self {
             worker,
@@ -164,6 +174,8 @@ impl Ak820App {
             diag_state: Default::default(),
             toast: None,
             tray,
+            update_rx,
+            update_status: UpdateStatus::Idle,
             allow_close: false,
             screenshot_path,
             screenshot_frames: 0,
@@ -192,6 +204,56 @@ impl Ak820App {
             if !m.is_demo && storage::create_backup(label, m.vid, m.pid, &self.dump).is_ok() {
                 self.prof_state.refresh();
             }
+        }
+    }
+
+    fn poll_updates(&mut self, ctx: &egui::Context) {
+        let p = Palette::for_mode(self.cfg.theme);
+        let mut clear = false;
+        let mut active_ver = match &self.update_status {
+            UpdateStatus::Available(i) => i.version.clone(),
+            UpdateStatus::Downloading { version, .. } => version.clone(),
+            _ => String::new(),
+        };
+        let events: Vec<UpdateEvent> = self
+            .update_rx
+            .as_ref()
+            .map(|rx| rx.try_iter().collect())
+            .unwrap_or_default();
+        for evt in events {
+            match evt {
+                UpdateEvent::Checking => self.update_status = UpdateStatus::Checking,
+                UpdateEvent::UpToDate(_) => {
+                    self.update_status = UpdateStatus::UpToDate;
+                    clear = true;
+                }
+                UpdateEvent::Available(info) => {
+                    active_ver = info.version.clone();
+                    self.update_status = UpdateStatus::Available(info);
+                    clear = true;
+                }
+                UpdateEvent::Progress { downloaded, total } => {
+                    self.update_status = UpdateStatus::Downloading {
+                        version: active_ver.clone(),
+                        downloaded,
+                        total,
+                    };
+                }
+                UpdateEvent::Restarting => {
+                    self.update_status = UpdateStatus::Restarting;
+                    self.allow_close = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    clear = true;
+                }
+                UpdateEvent::Error(err) => {
+                    self.show_toast(err.clone(), p.red);
+                    self.update_status = UpdateStatus::Error(err);
+                    clear = true;
+                }
+            }
+        }
+        if clear {
+            self.update_rx = None;
         }
     }
 
@@ -311,6 +373,7 @@ impl Ak820App {
 impl eframe::App for Ak820App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_worker();
+        self.poll_updates(ctx);
 
         if let Some(tray) = &self.tray {
             if let Some(action) = tray.poll() {
@@ -340,6 +403,7 @@ impl eframe::App for Ak820App {
             || self.stream_mode != StreamMode::Off
             || self.tab == NavTab::Lighting
             || self.macro_state.recording
+            || self.update_rx.is_some()
         {
             ctx.request_repaint_after(Duration::from_millis(24));
         }
@@ -407,6 +471,20 @@ impl eframe::App for Ak820App {
                                 self.worker.send(WorkerCmd::ConnectAuto { demo: false, target: None });
                             }
                         }
+                        if let UpdateStatus::Available(info) = self.update_status.clone() {
+                            let lbl = format!("{} v{}", lang.t("Update", "Обновить до"), info.version);
+                            if primary_button(ui, &p, &lbl, true).clicked() {
+                                self.update_status = UpdateStatus::Downloading {
+                                    version: info.version.clone(),
+                                    downloaded: 0,
+                                    total: info.asset_size,
+                                };
+                                self.update_rx = Some(updater::spawn_install(info));
+                            }
+                        } else if let UpdateStatus::Downloading { downloaded, total, .. } = &self.update_status {
+                            let pct = if *total > 0 { (*downloaded * 100) / *total } else { 0 };
+                            ui.label(egui::RichText::new(format!("{pct}%")).font(egui::FontId::monospace(11.5)).color(p.accent));
+                        }
                     });
                 });
             });
@@ -462,7 +540,7 @@ impl eframe::App for Ak820App {
                 }
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    ui.label(egui::RichText::new("v0.2.0").font(egui::FontId::monospace(10.5)).color(p.text_muted));
+                    ui.label(egui::RichText::new(concat!("v", env!("CARGO_PKG_VERSION"))).font(egui::FontId::monospace(10.5)).color(p.text_muted));
                 });
             });
 
@@ -639,7 +717,7 @@ impl eframe::App for Ak820App {
                     },
                     NavTab::Settings => match ui::settings::show(
                         ui, &p, lang, &mut self.set_state, &mut self.dump, self.meta.as_ref(),
-                        &mut self.cfg, &mut self.settings_dirty,
+                        &mut self.cfg, &mut self.settings_dirty, &self.update_status,
                     ) {
                         ui::settings::SettingsAction::ApplySettings => self.worker.send(WorkerCmd::WriteRegion {
                             kind: RegionKind::Settings, data: self.dump.settings.clone(), commit: true,
@@ -654,6 +732,18 @@ impl eframe::App for Ak820App {
                         }
                         ui::settings::SettingsAction::ToggleDemo(demo) => {
                             self.worker.send(WorkerCmd::ConnectAuto { demo, target: None });
+                        }
+                        ui::settings::SettingsAction::CheckUpdates => {
+                            self.update_status = UpdateStatus::Checking;
+                            self.update_rx = Some(updater::spawn_check(false));
+                        }
+                        ui::settings::SettingsAction::InstallUpdate(info) => {
+                            self.update_status = UpdateStatus::Downloading {
+                                version: info.version.clone(),
+                                downloaded: 0,
+                                total: info.asset_size,
+                            };
+                            self.update_rx = Some(updater::spawn_install(info));
                         }
                         ui::settings::SettingsAction::None => {}
                     },

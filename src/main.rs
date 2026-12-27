@@ -8,6 +8,7 @@ mod storage;
 mod theme;
 mod tray;
 mod ui;
+mod updater;
 
 use std::path::PathBuf;
 
@@ -40,6 +41,7 @@ fn flag_value(args: &[String], name: &str) -> Option<String> {
 }
 
 fn main() -> anyhow::Result<()> {
+    updater::cleanup_old_binary();
     let args: Vec<String> = std::env::args().collect();
 
     if cli::is_cli_invocation(&args) {
