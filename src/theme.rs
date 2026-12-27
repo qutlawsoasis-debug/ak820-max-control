@@ -1,4 +1,4 @@
-//! Modern matte-graphite dark & clean light themes + Cyrillic-ready system font loading.
+//! Refined matte-carbon dark & clean neutral light themes with real font weight hierarchy.
 
 use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Margin, Stroke, Visuals};
 use serde::{Deserialize, Serialize};
@@ -13,71 +13,71 @@ pub enum ThemeMode {
 pub struct Palette {
     pub bg: Color32,
     pub sidebar: Color32,
-    pub card: Color32,
-    pub card_alt: Color32,
-    pub border: Color32,
+    pub surface: Color32,
+    pub surface_raised: Color32,
+    pub hairline: Color32,
     pub text: Color32,
+    pub text_secondary: Color32,
     pub text_muted: Color32,
     pub accent: Color32,
-    pub accent_dim: Color32,
+    pub accent_soft: Color32,
     pub accent_text: Color32,
-    pub success: Color32,
-    pub warning: Color32,
-    pub danger: Color32,
-    pub keycap_top: Color32,
-    pub keycap_bottom: Color32,
-    pub keycap_border: Color32,
-    pub keycap_selected: Color32,
-    pub board_case: Color32,
-    pub board_inner: Color32,
+    pub green: Color32,
+    pub amber: Color32,
+    pub red: Color32,
+    pub chassis: Color32,
+    pub plate: Color32,
+    pub key_face: Color32,
+    pub key_skirt: Color32,
+    pub key_border: Color32,
 }
 
 impl Palette {
     pub fn dark() -> Self {
         Self {
-            bg: Color32::from_rgb(13, 17, 24),
-            sidebar: Color32::from_rgb(18, 23, 33),
-            card: Color32::from_rgb(23, 29, 41),
-            card_alt: Color32::from_rgb(30, 38, 53),
-            border: Color32::from_rgb(44, 55, 76),
-            text: Color32::from_rgb(232, 238, 247),
-            text_muted: Color32::from_rgb(142, 157, 182),
-            accent: Color32::from_rgb(38, 214, 245),
-            accent_dim: Color32::from_rgba_unmultiplied(38, 214, 245, 42),
-            accent_text: Color32::from_rgb(9, 18, 26),
-            success: Color32::from_rgb(56, 214, 138),
-            warning: Color32::from_rgb(250, 190, 56),
-            danger: Color32::from_rgb(245, 92, 108),
-            keycap_top: Color32::from_rgb(42, 51, 68),
-            keycap_bottom: Color32::from_rgb(28, 34, 47),
-            keycap_border: Color32::from_rgb(63, 77, 102),
-            keycap_selected: Color32::from_rgb(38, 214, 245),
-            board_case: Color32::from_rgb(18, 22, 31),
-            board_inner: Color32::from_rgb(11, 14, 20),
+            bg: Color32::from_rgb(15, 15, 17),             // #0F0F11 matte carbon
+            sidebar: Color32::from_rgb(19, 19, 22),        // #131316
+            surface: Color32::from_rgb(24, 24, 27),        // #18181B
+            surface_raised: Color32::from_rgb(33, 33, 37), // #212125
+            hairline: Color32::from_rgb(44, 44, 49),       // #2C2C31
+            text: Color32::from_rgb(244, 244, 245),        // #F4F4F5
+            text_secondary: Color32::from_rgb(168, 168, 176),
+            text_muted: Color32::from_rgb(113, 113, 122),
+            accent: Color32::from_rgb(79, 142, 247),       // restrained steel blue
+            accent_soft: Color32::from_rgba_unmultiplied(79, 142, 247, 32),
+            accent_text: Color32::WHITE,
+            green: Color32::from_rgb(52, 199, 119),
+            amber: Color32::from_rgb(234, 179, 8),
+            red: Color32::from_rgb(239, 68, 68),
+            chassis: Color32::from_rgb(22, 22, 25),
+            plate: Color32::from_rgb(13, 13, 15),
+            key_face: Color32::from_rgb(38, 38, 43),
+            key_skirt: Color32::from_rgb(24, 24, 28),
+            key_border: Color32::from_rgb(54, 54, 60),
         }
     }
 
     pub fn light() -> Self {
         Self {
-            bg: Color32::from_rgb(242, 245, 250),
-            sidebar: Color32::from_rgb(252, 253, 255),
-            card: Color32::from_rgb(255, 255, 255),
-            card_alt: Color32::from_rgb(234, 240, 248),
-            border: Color32::from_rgb(210, 219, 232),
-            text: Color32::from_rgb(20, 26, 38),
-            text_muted: Color32::from_rgb(96, 110, 134),
-            accent: Color32::from_rgb(0, 148, 184),
-            accent_dim: Color32::from_rgba_unmultiplied(0, 148, 184, 34),
+            bg: Color32::from_rgb(246, 246, 248),
+            sidebar: Color32::from_rgb(252, 252, 253),
+            surface: Color32::WHITE,
+            surface_raised: Color32::from_rgb(240, 240, 244),
+            hairline: Color32::from_rgb(222, 222, 228),
+            text: Color32::from_rgb(24, 24, 27),
+            text_secondary: Color32::from_rgb(82, 82, 91),
+            text_muted: Color32::from_rgb(124, 124, 134),
+            accent: Color32::from_rgb(37, 99, 235),
+            accent_soft: Color32::from_rgba_unmultiplied(37, 99, 235, 24),
             accent_text: Color32::WHITE,
-            success: Color32::from_rgb(22, 163, 98),
-            warning: Color32::from_rgb(209, 135, 10),
-            danger: Color32::from_rgb(214, 58, 72),
-            keycap_top: Color32::from_rgb(250, 252, 255),
-            keycap_bottom: Color32::from_rgb(228, 234, 243),
-            keycap_border: Color32::from_rgb(192, 204, 222),
-            keycap_selected: Color32::from_rgb(0, 148, 184),
-            board_case: Color32::from_rgb(220, 227, 238),
-            board_inner: Color32::from_rgb(202, 211, 225),
+            green: Color32::from_rgb(22, 163, 74),
+            amber: Color32::from_rgb(202, 138, 4),
+            red: Color32::from_rgb(220, 38, 38),
+            chassis: Color32::from_rgb(224, 224, 230),
+            plate: Color32::from_rgb(206, 206, 214),
+            key_face: Color32::from_rgb(253, 253, 255),
+            key_skirt: Color32::from_rgb(228, 228, 234),
+            key_border: Color32::from_rgb(198, 198, 208),
         }
     }
 
@@ -96,33 +96,38 @@ pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode) {
         ThemeMode::Light => Visuals::light(),
     };
     visuals.panel_fill = p.bg;
-    visuals.window_fill = p.card;
-    visuals.extreme_bg_color = p.board_inner;
-    visuals.faint_bg_color = p.card_alt;
-    visuals.window_stroke = Stroke::new(1.0_f32, p.border);
-    visuals.window_corner_radius = CornerRadius::same(12);
-    visuals.selection.bg_fill = p.accent_dim;
-    visuals.selection.stroke = Stroke::new(1.5_f32, p.accent);
+    visuals.window_fill = p.surface;
+    visuals.extreme_bg_color = p.plate;
+    visuals.faint_bg_color = p.surface_raised;
+    visuals.window_stroke = Stroke::new(1.0_f32, p.hairline);
+    visuals.window_corner_radius = CornerRadius::same(10);
+    visuals.selection.bg_fill = p.accent_soft;
+    visuals.selection.stroke = Stroke::new(1.0_f32, p.accent);
 
-    visuals.widgets.noninteractive.bg_fill = p.card;
+    visuals.widgets.noninteractive.bg_fill = p.surface;
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.text);
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.border);
-    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(8);
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.hairline);
+    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(6);
 
-    visuals.widgets.inactive.bg_fill = p.card_alt;
+    visuals.widgets.inactive.bg_fill = p.surface_raised;
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.text);
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.border);
-    visuals.widgets.inactive.corner_radius = CornerRadius::same(8);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.hairline);
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(6);
 
-    visuals.widgets.hovered.bg_fill = p.accent_dim;
+    visuals.widgets.hovered.bg_fill = Color32::from_rgba_unmultiplied(
+        p.text.r(),
+        p.text.g(),
+        p.text.b(),
+        if mode == ThemeMode::Dark { 18 } else { 12 },
+    );
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.text);
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, p.accent);
-    visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(p.text.r(), p.text.g(), p.text.b(), 60));
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(6);
 
     visuals.widgets.active.bg_fill = p.accent;
     visuals.widgets.active.fg_stroke = Stroke::new(1.5_f32, p.text);
     visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, p.accent);
-    visuals.widgets.active.corner_radius = CornerRadius::same(8);
+    visuals.widgets.active.corner_radius = CornerRadius::same(6);
 
     match mode {
         ThemeMode::Dark => ctx.set_theme(egui::Theme::Dark),
@@ -131,99 +136,75 @@ pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode) {
     ctx.set_visuals(visuals);
 
     let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = egui::vec2(7.0, 6.0);
-    style.spacing.button_padding = egui::vec2(11.0, 5.0);
+    style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+    style.spacing.button_padding = egui::vec2(10.0, 5.0);
     style.spacing.window_margin = Margin::same(12);
     ctx.set_style(style);
 }
 
-/// Loads clean system fonts with full Cyrillic & Unicode symbol coverage (Windows Segoe UI + Consolas).
+/// Loads regular + semibold system UI fonts and monospace font with full Cyrillic coverage.
 pub fn install_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
 
-    let ui_candidates = [
+    for path in [
         r"C:\Windows\Fonts\segoeui.ttf",
-        r"C:\Windows\Fonts\arial.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/TTF/DejaVuSans.ttf",
         "/System/Library/Fonts/Supplemental/Arial.ttf",
-    ];
-    for path in ui_candidates {
+    ] {
         if let Ok(bytes) = std::fs::read(path) {
-            fonts
-                .font_data
-                .insert("system_ui".into(), FontData::from_owned(bytes).into());
-            fonts
-                .families
-                .entry(FontFamily::Proportional)
-                .or_default()
-                .insert(0, "system_ui".into());
+            fonts.font_data.insert("ui_regular".into(), FontData::from_owned(bytes).into());
+            fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "ui_regular".into());
             break;
         }
     }
 
-    let mono_candidates = [
+    for path in [
+        r"C:\Windows\Fonts\seguisb.ttf",
+        r"C:\Windows\Fonts\segoeuib.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    ] {
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts.font_data.insert("ui_semibold".into(), FontData::from_owned(bytes).into());
+            fonts.families.insert(FontFamily::Name("semibold".into()), vec!["ui_semibold".into()]);
+            break;
+        }
+    }
+
+    for path in [
         r"C:\Windows\Fonts\consola.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
-    ];
-    for path in mono_candidates {
+    ] {
         if let Ok(bytes) = std::fs::read(path) {
-            fonts
-                .font_data
-                .insert("system_mono".into(), FontData::from_owned(bytes).into());
-            fonts
-                .families
-                .entry(FontFamily::Monospace)
-                .or_default()
-                .insert(0, "system_mono".into());
+            fonts.font_data.insert("mono".into(), FontData::from_owned(bytes).into());
+            fonts.families.entry(FontFamily::Monospace).or_default().insert(0, "mono".into());
             break;
         }
     }
 
-    // Add Segoe UI Symbol fallback for crisp arrows/glyphs on Windows.
-    let sym_candidates = [r"C:\Windows\Fonts\seguisym.ttf"];
-    for path in sym_candidates {
-        if let Ok(bytes) = std::fs::read(path) {
-            fonts
-                .font_data
-                .insert("system_sym".into(), FontData::from_owned(bytes).into());
-            fonts
-                .families
-                .entry(FontFamily::Proportional)
-                .or_default()
-                .push("system_sym".into());
-            break;
-        }
+    if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\seguisym.ttf") {
+        fonts.font_data.insert("sym".into(), FontData::from_owned(bytes).into());
+        fonts.families.entry(FontFamily::Proportional).or_default().push("sym".into());
     }
 
     ctx.set_fonts(fonts);
 }
 
-pub fn card_frame(p: &Palette) -> egui::Frame {
-    egui::Frame::new()
-        .fill(p.card)
-        .stroke(Stroke::new(1.0_f32, p.border))
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::same(12))
+pub fn semibold_font(size: f32) -> egui::FontId {
+    egui::FontId::new(size, FontFamily::Name("semibold".into()))
 }
 
-pub fn subtle_frame(p: &Palette) -> egui::Frame {
+pub fn section_frame(p: &Palette) -> egui::Frame {
     egui::Frame::new()
-        .fill(p.card_alt)
-        .stroke(Stroke::new(1.0_f32, p.border))
+        .fill(p.surface)
+        .stroke(Stroke::new(1.0_f32, p.hairline))
         .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::same(10))
+        .inner_margin(Margin::same(14))
 }
 
-pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
-    let bg = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 36);
+pub fn row_frame(p: &Palette) -> egui::Frame {
     egui::Frame::new()
-        .fill(bg)
-        .stroke(Stroke::new(1.0_f32, color))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::symmetric(8, 2))
-        .show(ui, |ui| {
-            ui.label(egui::RichText::new(text).color(color).size(11.5).strong());
-        });
+        .fill(p.bg)
+        .stroke(Stroke::new(1.0_f32, p.hairline))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::symmetric(10, 7))
 }

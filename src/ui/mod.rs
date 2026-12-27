@@ -8,3 +8,4 @@ pub mod macros;
 pub mod performance;
 pub mod profiles;
 pub mod settings;
+pub mod widgets;

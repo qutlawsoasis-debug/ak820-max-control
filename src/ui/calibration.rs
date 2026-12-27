@@ -1,4 +1,4 @@
-//! Calibration & Hall-Effect Sensor Diagnostics (`0x64` / `0x65` / `0x0F 0x05`).
+//! Magnetic sensor calibration & telemetry (`0x64` / `0x65` / `0x0F 0x05`).
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -8,7 +8,8 @@ use crate::device::layout;
 use crate::device::protocol::SensorSample;
 use crate::device::worker::StreamMode;
 use crate::i18n::Lang;
-use crate::theme::{card_frame, pill, subtle_frame, Palette};
+use crate::theme::{section_frame, Palette};
+use crate::ui::widgets::{chip, divider, heading, primary_button, status_dot};
 
 pub struct CalibrationState {
     pub confirm_clear: bool,
@@ -28,7 +29,6 @@ pub enum CalibAction {
     ClearCalibration,
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
     p: &Palette,
@@ -40,155 +40,101 @@ pub fn show(
 ) -> CalibAction {
     let mut action = CalibAction::None;
     let calibrating = stream_mode == StreamMode::Calibration;
+    let cal_count = layout::KEYS.iter().filter(|k| sensors.get(&k.id).map(|s| s.calibrated).unwrap_or(false)).count();
+    let drift_count = layout::KEYS.iter().filter(|k| sensors.get(&k.id).map(|s| s.calibrated && s.travel == 0 && s.drift_counts().abs() > 12).unwrap_or(false)).count();
 
-    let calibrated_count = layout::KEYS
-        .iter()
-        .filter(|k| sensors.get(&k.id).map(|s| s.calibrated).unwrap_or(false))
-        .count();
-    let drifting_count = layout::KEYS
-        .iter()
-        .filter(|k| {
-            sensors
-                .get(&k.id)
-                .map(|s| s.calibrated && s.travel == 0 && s.drift_counts().abs() > 12)
-                .unwrap_or(false)
-        })
-        .count();
-
-    card_frame(p).show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(
-                egui::RichText::new(lang.t("Magnetic Sensor Calibration", "Калибровка магнитных датчиков"))
-                    .strong()
-                    .size(14.5),
-            );
-            pill(ui, &format!("{calibrated_count}/82 {}", lang.t("Calibrated", "Откалибр.")), if calibrated_count == 82 { p.success } else { p.warning });
-            if drifting_count > 0 {
-                pill(ui, &format!("{drifting_count} {}", lang.t("Drift > 12", "Дрейф > 12")), p.danger);
+    section_frame(p).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            heading(ui, p, lang.t("Sensor calibration", "Калибровка датчиков"));
+            ui.add_space(10.0);
+            status_dot(ui, if cal_count == 82 { p.green } else if cal_count > 0 { p.amber } else { p.text_muted }, 7.0);
+            ui.label(egui::RichText::new(format!("{cal_count}/82")).font(egui::FontId::monospace(12.0)).color(p.text_secondary));
+            if drift_count > 0 {
+                status_dot(ui, p.red, 7.0);
+                ui.label(egui::RichText::new(format!("{drift_count} drift")).size(11.5).color(p.red));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if calibrating {
-                    if ui.add(egui::Button::new(egui::RichText::new(lang.t("Save & Exit Calibration", "Сохранить и выйти")).color(p.accent_text).strong()).fill(p.success)).clicked() {
+                    if primary_button(ui, p, lang.t("Save & finish", "Сохранить и выйти"), true).clicked() {
                         action = CalibAction::SaveAndStop;
                     }
                 } else {
-                    if ui.add(egui::Button::new(egui::RichText::new(lang.t("Start Calibration (0x64)", "Начать калибровку (0x64)")).color(p.accent_text).strong()).fill(p.accent)).clicked() {
+                    if primary_button(ui, p, lang.t("Start calibration", "Начать калибровку"), true).clicked() {
                         action = CalibAction::StartCalibration;
                     }
-                    if ui.add(egui::Button::new(lang.t("Clear Calibration", "Сбросить калибровку")).fill(p.card_alt)).clicked() {
+                    if chip(ui, p, lang.t("Clear", "Сбросить"), false).clicked() {
                         state.confirm_clear = true;
                     }
                 }
             });
         });
 
-        ui.add_space(6.0);
-        if calibrating {
-            ui.label(
-                egui::RichText::new(lang.t(
-                    "CALIBRATION ACTIVE — Normal typing is paused. Press every key fully down to the bottom and release, then click Save & Exit Calibration.",
-                    "КАЛИБРОВКА АКТИВНА — обычный ввод временно отключён. Нажмите каждую клавишу полностью до упора и отпустите, затем нажмите «Сохранить и выйти».",
-                ))
-                .color(p.warning)
-                .size(12.0),
-            );
+        let msg = if calibrating {
+            (lang.t("Typing is paused. Press every key fully down and release, then click Save & finish.",
+                    "Ввод временно отключён. Нажмите каждую клавишу до упора и отпустите, затем сохраните."), p.amber)
         } else {
-            ui.label(
-                egui::RichText::new(lang.t(
-                    "Tip: If keys actuate too early or show rest drift (> 8 ADC counts), run calibration or clear old calibration first.",
-                    "Совет: если клавиши срабатывают слишком рано или виден дрейф в покое (> 8 отсчётов ADC), выполните перекалибровку.",
-                ))
-                .color(p.text_muted)
-                .size(11.5),
-            );
-        }
+            (lang.t("Press Start to read all 82 magnetic sensors live (rest ADC, bottom ADC, drift).",
+                    "Нажмите «Начать калибровку» для живого опроса всех 82 датчиков (покой, низ, дрейф)."), p.text_muted)
+        };
+        ui.label(egui::RichText::new(msg.0).size(11.5).color(msg.1));
 
         if state.confirm_clear {
             ui.add_space(6.0);
-            subtle_frame(p).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(lang.t(
-                            "Clear stored rest/bottom calibration for all keys? An automatic backup is saved first.",
-                            "Сбросить сохранённую калибровку всех клавиш? Сначала будет создана резервная копия.",
-                        ))
-                        .color(p.danger),
-                    );
-                    if ui.button(lang.t("Confirm Clear", "Подтвердить сброс")).clicked() {
-                        state.confirm_clear = false;
-                        action = CalibAction::ClearCalibration;
-                    }
-                    if ui.button(lang.t("Cancel", "Отмена")).clicked() {
-                        state.confirm_clear = false;
-                    }
-                });
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(lang.t("Clear calibration for all keys? Backup is created first.", "Сбросить калибровку всех клавиш? Сначала создастся бэкап.")).color(p.red));
+                if primary_button(ui, p, lang.t("Confirm", "Подтвердить"), true).clicked() {
+                    state.confirm_clear = false;
+                    action = CalibAction::ClearCalibration;
+                }
+                if chip(ui, p, lang.t("Cancel", "Отмена"), false).clicked() {
+                    state.confirm_clear = false;
+                }
             });
         }
     });
 
-    ui.add_space(6.0);
+    ui.add_space(8.0);
 
     ui.columns(2, |cols| {
-        // Selected key telemetry
-        card_frame(p).show(&mut cols[0], |ui| {
+        section_frame(p).show(&mut cols[0], |ui| {
             let key_id = selected.iter().next().copied().unwrap_or(34);
-            ui.label(
-                egui::RichText::new(format!("{} — {} (id {key_id})", lang.t("Selected Key Telemetry", "Телеметрия клавиши"), layout::key_label(key_id)))
-                    .strong()
-                    .size(13.5),
-            );
-            ui.separator();
+            heading(ui, p, &format!("{} — {} (id {key_id})", lang.t("Key telemetry", "Телеметрия"), layout::key_label(key_id)));
+            divider(ui, p);
             if let Some(s) = sensors.get(&key_id) {
-                let span = s.rest_adc as i32 - s.bottom_adc as i32;
-                egui::Grid::new("cal_grid").num_columns(2).spacing([18.0, 6.0]).show(ui, |ui| {
-                    ui.label(lang.t("Status:", "Статус:"));
-                    ui.label(egui::RichText::new(if s.calibrated { "Calibrated (1)" } else { "Default / Uncalibrated (0)" }).color(if s.calibrated { p.success } else { p.warning }).strong());
+                egui::Grid::new("cal_grid_v2").num_columns(2).spacing([20.0, 6.0]).show(ui, |ui| {
+                    ui.label(egui::RichText::new(lang.t("Status", "Статус")).color(p.text_muted));
+                    ui.label(egui::RichText::new(if s.calibrated { lang.t("Calibrated", "Откалибрована") } else { lang.t("Default", "Не откалибр.") }).color(if s.calibrated { p.green } else { p.amber }));
                     ui.end_row();
-                    ui.label(lang.t("Rest ADC:", "Покой ADC:"));
-                    ui.label(egui::RichText::new(s.rest_adc.to_string()).monospace());
+                    ui.label(egui::RichText::new("Rest ADC").color(p.text_muted));
+                    ui.label(egui::RichText::new(s.rest_adc.to_string()).font(egui::FontId::monospace(12.0)));
                     ui.end_row();
-                    ui.label(lang.t("Bottom ADC:", "Низ ADC:"));
-                    ui.label(egui::RichText::new(format!("{} (flag={})", s.bottom_adc, u8::from(s.bottom_flag))).monospace());
+                    ui.label(egui::RichText::new("Bottom ADC").color(p.text_muted));
+                    ui.label(egui::RichText::new(format!("{} (flag {})", s.bottom_adc, u8::from(s.bottom_flag))).font(egui::FontId::monospace(12.0)));
                     ui.end_row();
-                    ui.label(lang.t("Live ADC:", "Текущий ADC:"));
-                    ui.label(egui::RichText::new(s.live_adc.to_string()).monospace().color(p.accent));
+                    ui.label(egui::RichText::new("Live ADC").color(p.text_muted));
+                    ui.label(egui::RichText::new(s.live_adc.to_string()).font(egui::FontId::monospace(12.0)).color(p.accent));
                     ui.end_row();
-                    ui.label(lang.t("ADC Span:", "Диапазон ADC:"));
-                    ui.label(egui::RichText::new(format!("{span} counts")).monospace());
+                    ui.label(egui::RichText::new(lang.t("Travel", "Ход")).color(p.text_muted));
+                    ui.label(egui::RichText::new(format!("{:.2} / {:.1} mm", s.travel_mm(), s.stroke_mm())).font(egui::FontId::monospace(12.0)));
                     ui.end_row();
-                    ui.label(lang.t("Travel:", "Ход:"));
-                    ui.label(egui::RichText::new(format!("{:.2} mm / {:.1} mm", s.travel_mm(), s.stroke_mm())).monospace());
-                    ui.end_row();
-                    ui.label(lang.t("Drift from Rest:", "Дрейф от покоя:"));
+                    ui.label(egui::RichText::new(lang.t("Rest drift", "Дрейф")).color(p.text_muted));
                     let d = s.drift_counts();
-                    ui.label(egui::RichText::new(format!("{d:+} counts")).monospace().color(if d.abs() > 12 && s.travel == 0 { p.danger } else { p.success }));
+                    ui.label(egui::RichText::new(format!("{d:+} counts")).font(egui::FontId::monospace(12.0)).color(if d.abs() > 12 && s.travel == 0 { p.red } else { p.green }));
                     ui.end_row();
                 });
             } else {
-                ui.label(egui::RichText::new(lang.t("Start calibration to stream live sensor values.", "Запустите калибровку для получения живых значений датчиков.")).color(p.text_muted));
+                ui.label(egui::RichText::new(lang.t("No samples yet.", "Поток не запущен.")).color(p.text_muted));
             }
         });
 
-        // Legend & Stream info
-        card_frame(p).show(&mut cols[1], |ui| {
-            ui.label(egui::RichText::new(lang.t("Legend & Stream Stats", "Легенда и статистика")).strong().size(13.5));
-            ui.separator();
-            ui.horizontal(|ui| { pill(ui, lang.t("Green", "Зелёный"), p.success); ui.label(lang.t("Calibrated & stable at rest", "Откалибрована, стабильна")); });
-            ui.horizontal(|ui| { pill(ui, lang.t("Amber", "Жёлтый"), p.warning); ui.label(lang.t("Not calibrated yet (uses default range)", "Не откалибрована")); });
-            ui.horizontal(|ui| { pill(ui, lang.t("Red", "Красный"), p.danger); ui.label(lang.t("Rest drift > 12 ADC counts (recalibrate)", "Дрейф > 12 ADC (перекалибруйте)")); });
-            ui.add_space(6.0);
-            ui.label(
-                egui::RichText::new(format!("{}: {}", lang.t("Packets received", "Получено пакетов"), state.total_packets))
-                    .monospace()
-                    .size(12.0)
-                    .color(p.text_muted),
-            );
-            ui.label(
-                egui::RichText::new(format!("{}: {}/82", lang.t("Keys reported", "Клавиш в потоке"), sensors.len()))
-                    .monospace()
-                    .size(12.0)
-                    .color(p.text_muted),
-            );
+        section_frame(p).show(&mut cols[1], |ui| {
+            heading(ui, p, lang.t("Status legend", "Обозначения"));
+            divider(ui, p);
+            ui.horizontal(|ui| { status_dot(ui, p.green, 8.0); ui.label(lang.t("Calibrated and stable", "Откалибрована и стабильна")); });
+            ui.horizontal(|ui| { status_dot(ui, p.amber, 8.0); ui.label(lang.t("Uncalibrated (default range)", "Не откалибрована")); });
+            ui.horizontal(|ui| { status_dot(ui, p.red, 8.0); ui.label(lang.t("Drift > 12 ADC at rest", "Дрейф > 12 ADC в покое")); });
+            divider(ui, p);
+            ui.label(egui::RichText::new(format!("{}: {}  ·  {}/82", lang.t("Packets", "Пакеты"), state.total_packets, sensors.len())).font(egui::FontId::monospace(11.5)).color(p.text_muted));
         });
     });
 

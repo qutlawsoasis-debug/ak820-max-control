@@ -1,5 +1,4 @@
-//! Macro Studio: up to 100 macros, exact device memory meter, live Win32 keyboard/mouse recorder,
-//! step-by-step editor, delay tools, and direct key binding.
+//! Macro Studio — clean matte 3-column editor with live Win32 recorder.
 
 use std::collections::{BTreeSet, HashMap};
 use std::time::Instant;
@@ -13,7 +12,8 @@ use crate::device::protocol::{
     MacroEvent, RegionDump, MACRO_MAX, MACRO_REGION_SIZE,
 };
 use crate::i18n::Lang;
-use crate::theme::{card_frame, pill, subtle_frame, Palette};
+use crate::theme::{row_frame, section_frame, Palette};
+use crate::ui::widgets::{chip, divider, heading, primary_button};
 
 pub struct MacroState {
     pub selected: usize,
@@ -64,9 +64,7 @@ impl MacroState {
     }
 
     pub fn poll_recorder(&mut self) {
-        if !self.recording {
-            return;
-        }
+        if !self.recording { return; }
         #[cfg(windows)]
         {
             use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
@@ -75,14 +73,9 @@ impl MacroState {
                 let down = unsafe { (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 };
                 let prev = self.prev_vk_states.insert(vk, down).unwrap_or(false);
                 if down != prev {
-                    let delay = self
-                        .last_evt_time
-                        .map(|t| now.duration_since(t).as_millis().min(5000) as u16)
-                        .unwrap_or(0);
+                    let delay = self.last_evt_time.map(|t| now.duration_since(t).as_millis().min(5000) as u16).unwrap_or(0);
                     if let Some(m) = self.draft_macros.get_mut(self.selected) {
-                        if let Some(last) = m.last_mut() {
-                            last.delay = delay;
-                        }
+                        if let Some(last) = m.last_mut() { last.delay = delay; }
                         m.push(MacroEvent { code: hid, down, mouse: is_mouse, delay: 0 });
                     }
                     self.last_evt_time = Some(now);
@@ -120,80 +113,63 @@ pub fn show(
     let used = macro_bytes_used(&state.draft_macros);
     let frac = (used as f32 / cap as f32).clamp(0.0, 1.0);
 
-    // Top memory bar
-    card_frame(p).show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new(lang.t("Macro Studio", "Редактор макросов")).strong().size(14.5));
-            ui.add_space(8.0);
-            ui.add(
-                egui::ProgressBar::new(frac)
-                    .desired_width(150.0),
+    section_frame(p).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            heading(ui, p, lang.t("Macros", "Макросы"));
+            ui.add_space(12.0);
+            let (bar_rect, _) = ui.allocate_exact_size(egui::vec2(140.0, 6.0), egui::Sense::hover());
+            ui.painter().rect_filled(bar_rect, egui::CornerRadius::same(3), p.surface_raised);
+            let fill_w = (bar_rect.width() * frac).max(if used > 0 { 4.0 } else { 0.0 });
+            ui.painter().rect_filled(
+                egui::Rect::from_min_size(bar_rect.min, egui::vec2(fill_w, bar_rect.height())),
+                egui::CornerRadius::same(3),
+                if frac > 0.85 { p.amber } else { p.accent },
             );
-            ui.label(egui::RichText::new(format!("{used} / {cap} B")).monospace().size(11.5).color(p.text_muted));
-            pill(ui, &format!("{}/{}", state.draft_macros.len(), MACRO_MAX), p.accent);
+            ui.label(egui::RichText::new(format!("{used} / {cap} B  ·  {}/{}", state.draft_macros.len(), MACRO_MAX)).font(egui::FontId::monospace(11.5)).color(p.text_muted));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let btn = egui::Button::new(
-                    egui::RichText::new(lang.t("Save to Keyboard", "Записать макросы"))
-                        .color(if *dirty { p.accent_text } else { p.text })
-                        .strong(),
-                )
-                .fill(if *dirty { p.accent } else { p.card_alt });
-                if ui.add(btn).clicked() {
+                let lbl = if *dirty { lang.t("Save macros", "Сохранить") } else { lang.t("Saved", "Сохранено") };
+                if primary_button(ui, p, lbl, *dirty).clicked() {
                     match encode_macros(&state.draft_macros, cap) {
-                        Ok(encoded) => {
-                            dump.macros = encoded;
-                            state.status_err = None;
-                            action = MacroAction::ApplyMacrosAndKeys;
-                        }
-                        Err(e) => {
-                            state.status_err = Some(e.to_string());
-                        }
+                        Ok(encoded) => { dump.macros = encoded; state.status_err = None; action = MacroAction::ApplyMacrosAndKeys; }
+                        Err(e) => state.status_err = Some(e.to_string()),
                     }
-                }
-                if *dirty {
-                    pill(ui, lang.t("Unsaved", "Не сохранено"), p.warning);
                 }
             });
         });
         if let Some(err) = &state.status_err {
-            ui.label(egui::RichText::new(err).color(p.danger).size(12.0));
+            ui.label(egui::RichText::new(err).color(p.red).size(11.5));
         }
     });
 
-    ui.add_space(6.0);
+    ui.add_space(8.0);
 
     ui.columns(3, |cols| {
-        // Left: Macro list
-        card_frame(p).show(&mut cols[0], |ui| {
+        section_frame(p).show(&mut cols[0], |ui| {
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(lang.t("Macros", "Список")).strong());
-                if ui.small_button(lang.t("+ New", "+ Новый")).clicked() && state.draft_macros.len() < MACRO_MAX {
-                    state.draft_macros.push(Vec::new());
-                    let idx = state.draft_macros.len();
-                    macro_names.push(format!("Macro #{idx}"));
-                    state.selected = idx - 1;
-                    *dirty = true;
-                }
+                heading(ui, p, lang.t("List", "Список"));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if chip(ui, p, lang.t("+ New", "+ Создать"), false).clicked() && state.draft_macros.len() < MACRO_MAX {
+                        state.draft_macros.push(Vec::new());
+                        let idx = state.draft_macros.len();
+                        macro_names.push(format!("Macro #{idx}"));
+                        state.selected = idx - 1;
+                        *dirty = true;
+                    }
+                });
             });
-            ui.add_space(4.0);
-            let mut delete_idx: Option<usize> = None;
-            egui::ScrollArea::vertical().id_salt("macro_list_scroll").max_height(350.0).show(ui, |ui| {
+            divider(ui, p);
+            let mut delete_idx = None;
+            egui::ScrollArea::vertical().id_salt("macro_list_v2").max_height(460.0).show(ui, |ui| {
                 for i in 0..state.draft_macros.len() {
-                    let name = macro_names
-                        .get(i)
-                        .cloned()
-                        .unwrap_or_else(|| format!("Macro #{}", i + 1));
+                    let name = macro_names.get(i).cloned().unwrap_or_else(|| format!("Macro #{}", i + 1));
                     let count = state.draft_macros[i].len();
-                    let active = state.selected == i;
                     ui.horizontal(|ui| {
-                        if ui.selectable_label(active, format!("M{}  {name} ({count})", i + 1)).clicked() {
+                        if ui.selectable_label(state.selected == i, format!("M{}  {name} ({count})", i + 1)).clicked() {
                             state.recording = false;
                             state.selected = i;
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("×").clicked() {
-                                delete_idx = Some(i);
-                            }
+                            if ui.small_button("×").clicked() { delete_idx = Some(i); }
                         });
                     });
                 }
@@ -201,18 +177,10 @@ pub fn show(
             if let Some(idx) = delete_idx {
                 state.recording = false;
                 state.draft_macros.remove(idx);
-                if idx < macro_names.len() {
-                    macro_names.remove(idx);
-                }
+                if idx < macro_names.len() { macro_names.remove(idx); }
                 remap_macro_bindings(&mut dump.keys, |m| {
                     let mi = m as usize;
-                    if mi == idx {
-                        None
-                    } else if mi > idx {
-                        Some((mi - 1) as u8)
-                    } else {
-                        Some(m)
-                    }
+                    if mi == idx { None } else if mi > idx { Some((mi - 1) as u8) } else { Some(m) }
                 });
                 if state.selected >= state.draft_macros.len() && !state.draft_macros.is_empty() {
                     state.selected = state.draft_macros.len() - 1;
@@ -222,8 +190,7 @@ pub fn show(
             }
         });
 
-        // Middle + Right combined via two cards
-        card_frame(p).show(&mut cols[1], |ui| {
+        section_frame(p).show(&mut cols[1], |ui| {
             let Some(events) = state.draft_macros.get_mut(state.selected) else {
                 ui.label(egui::RichText::new(lang.t("Create or select a macro.", "Создайте или выберите макрос.")).color(p.text_muted));
                 return;
@@ -231,23 +198,16 @@ pub fn show(
             while macro_names.len() <= state.selected {
                 macro_names.push(format!("Macro #{}", macro_names.len() + 1));
             }
+            ui.label(egui::RichText::new(lang.t("Name", "Название")).size(11.5).color(p.text_muted));
+            ui.add(egui::TextEdit::singleline(&mut macro_names[state.selected]).desired_width(f32::INFINITY));
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.label(lang.t("Name:", "Имя:"));
-                ui.text_edit_singleline(&mut macro_names[state.selected]);
-            });
-            ui.horizontal_wrapped(|ui| {
-                let rec_label = if state.recording {
-                    lang.t("Stop Recording", "Стоп запись")
-                } else {
-                    lang.t("Record Live", "Записать вживую")
-                };
-                let rec_btn = egui::Button::new(rec_label).fill(if state.recording { p.danger } else { p.card_alt });
-                if ui.add(rec_btn).clicked() {
+                let rec_lbl = if state.recording { lang.t("Stop recording", "Остановить") } else { lang.t("Record", "Записать") };
+                if primary_button(ui, p, rec_lbl, state.recording).clicked() {
                     state.recording = !state.recording;
                     state.last_evt_time = None;
                     state.prev_vk_states.clear();
                     if state.recording {
-                        // Seed currently pressed keys so release doesn't sneak in as first event
                         #[cfg(windows)]
                         {
                             use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
@@ -260,125 +220,89 @@ pub fn show(
                         *dirty = true;
                     }
                 }
-                if ui.small_button(lang.t("Clear Steps", "Очистить")).clicked() {
+                if chip(ui, p, lang.t("Clear", "Очистить"), false).clicked() {
                     events.clear();
                     *dirty = true;
                 }
             });
-            if state.recording {
-                ui.label(
-                    egui::RichText::new(lang.t(
-                        "Recording keyboard & mouse globally. Click Stop Recording when done.",
-                        "Идёт глобальная запись клавиш и мыши. Нажмите «Стоп запись» по завершении.",
-                    ))
-                    .size(11.0)
-                    .color(p.danger),
-                );
-            }
 
-            ui.separator();
-            ui.label(egui::RichText::new(lang.t("Add Event Manually:", "Добавить шаг вручную:")).size(12.0));
+            divider(ui, p);
+            ui.label(egui::RichText::new(lang.t("Insert key / mouse tap", "Добавить шаг")).size(11.5).color(p.text_muted));
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut state.add_mouse, lang.t("Mouse", "Мышь"));
                 if state.add_mouse {
-                    egui::ComboBox::from_id_salt("mac_mouse")
-                        .selected_text(mouse_name(state.add_code))
-                        .show_ui(ui, |ui| {
-                            for (m, lbl) in [(1u8, "LMB"), (2, "RMB"), (4, "MMB"), (8, "M4"), (16, "M5")] {
-                                ui.selectable_value(&mut state.add_code, m, lbl);
-                            }
-                        });
+                    egui::ComboBox::from_id_salt("mac_mouse_v2").selected_text(mouse_name(state.add_code)).show_ui(ui, |ui| {
+                        for (m, lbl) in [(1u8, "LMB"), (2, "RMB"), (4, "MMB"), (8, "M4"), (16, "M5")] {
+                            ui.selectable_value(&mut state.add_code, m, lbl);
+                        }
+                    });
                 } else {
-                    egui::ComboBox::from_id_salt("mac_key")
-                        .selected_text(hid_name(state.add_code))
-                        .width(85.0)
-                        .show_ui(ui, |ui| {
-                            for g in SINGLE_HID_GROUPS {
-                                for k in g.keys {
-                                    ui.selectable_value(&mut state.add_code, k.code as u8, k.label);
-                                }
-                            }
-                        });
+                    egui::ComboBox::from_id_salt("mac_key_v2").selected_text(hid_name(state.add_code)).width(84.0).show_ui(ui, |ui| {
+                        for g in SINGLE_HID_GROUPS {
+                            for k in g.keys { ui.selectable_value(&mut state.add_code, k.code as u8, k.label); }
+                        }
+                    });
                 }
                 ui.add(egui::DragValue::new(&mut state.add_delay).range(0..=5000).suffix(" ms"));
-                if ui.small_button(lang.t("+ Tap", "+ Нажать")).clicked() {
+                if chip(ui, p, "+ Tap", false).clicked() {
                     events.push(MacroEvent { code: state.add_code, down: true, mouse: state.add_mouse, delay: state.add_delay });
                     events.push(MacroEvent { code: state.add_code, down: false, mouse: state.add_mouse, delay: state.add_delay });
                     *dirty = true;
                 }
             });
 
-            ui.separator();
+            divider(ui, p);
             ui.horizontal(|ui| {
-                ui.label(lang.t("Normalize delay:", "Фикс. задержка:"));
+                ui.label(egui::RichText::new(lang.t("Uniform delay", "Единая пауза")).size(11.5).color(p.text_muted));
                 ui.add(egui::DragValue::new(&mut state.norm_delay).range(0..=1000).suffix(" ms"));
-                if ui.small_button(lang.t("Apply All", "Ко всем")).clicked() {
-                    for e in events.iter_mut() {
-                        e.delay = state.norm_delay;
-                    }
+                if chip(ui, p, lang.t("Apply", "Применить"), false).clicked() {
+                    for e in events.iter_mut() { e.delay = state.norm_delay; }
                     *dirty = true;
                 }
             });
 
-            ui.separator();
-            // Bind to currently selected key
-            ui.label(egui::RichText::new(lang.t("Bind to Selected Key:", "Привязать к клавише:")).size(12.0));
+            divider(ui, p);
+            ui.label(egui::RichText::new(lang.t("Bind to selected key", "Назначить на клавишу")).size(11.5).color(p.text_muted));
             ui.horizontal_wrapped(|ui| {
-                egui::ComboBox::from_id_salt("mac_bind_mode")
+                egui::ComboBox::from_id_salt("mac_bind_v2")
                     .selected_text(match state.bind_mode {
                         0 => lang.t("Once", "1 раз"),
                         1 => lang.t("Repeat N", "Повтор N"),
-                        _ => lang.t("Toggle", "Повтор до нажатия"),
+                        _ => lang.t("Toggle", "Переключатель"),
                     })
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut state.bind_mode, 0, lang.t("Once", "1 раз"));
                         ui.selectable_value(&mut state.bind_mode, 1, lang.t("Repeat N", "Повтор N"));
-                        ui.selectable_value(&mut state.bind_mode, 2, lang.t("Toggle", "Повтор до нажатия"));
+                        ui.selectable_value(&mut state.bind_mode, 2, lang.t("Toggle", "Переключатель"));
                     });
                 if state.bind_mode == 1 {
                     ui.add(egui::DragValue::new(&mut state.bind_repeat).range(1..=255));
                 }
                 let can_bind = !selected_keys.is_empty();
-                let bind_label = if let Some(&k) = selected_keys.iter().next() {
-                    format!("{} {}", lang.t("Bind to", "Назначить на"), layout::key_label(k))
-                } else {
-                    lang.t("Select a key first", "Выберите клавишу").to_string()
-                };
-                if ui.add_enabled(can_bind, egui::Button::new(bind_label)).clicked() {
+                let lbl = selected_keys.iter().next().map(|&k| format!("{} {}", lang.t("Bind", "На"), layout::key_label(k))).unwrap_or_else(|| lang.t("No key", "Нет клавиши").into());
+                if ui.add_enabled_ui(can_bind, |ui| chip(ui, p, &lbl, false)).inner.clicked() {
                     for &id in selected_keys {
-                        set_binding(
-                            &mut dump.keys,
-                            id,
-                            &Binding::Macro {
-                                index: state.selected as u8,
-                                mode: state.bind_mode,
-                                repeat: state.bind_repeat,
-                            },
-                        );
+                        set_binding(&mut dump.keys, id, &Binding::Macro { index: state.selected as u8, mode: state.bind_mode, repeat: state.bind_repeat });
                     }
                     *keys_dirty = true;
                 }
             });
         });
 
-        card_frame(p).show(&mut cols[2], |ui| {
-            ui.label(egui::RichText::new(lang.t("Event Timeline", "Шаги макроса")).strong());
-            let Some(events) = state.draft_macros.get_mut(state.selected) else {
-                return;
-            };
-            let mut remove_idx: Option<usize> = None;
-            egui::ScrollArea::vertical().id_salt("macro_events_scroll").max_height(350.0).show(ui, |ui| {
+        section_frame(p).show(&mut cols[2], |ui| {
+            heading(ui, p, lang.t("Steps", "Шаги"));
+            divider(ui, p);
+            let Some(events) = state.draft_macros.get_mut(state.selected) else { return; };
+            let mut remove_idx = None;
+            egui::ScrollArea::vertical().id_salt("macro_events_v2").max_height(460.0).show(ui, |ui| {
                 for (i, e) in events.iter_mut().enumerate() {
-                    subtle_frame(p).show(ui, |ui| {
+                    row_frame(p).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             let label = if e.mouse { mouse_name(e.code) } else { hid_name(e.code) };
-                            let dir = if e.down { "↓" } else { "↑" };
                             let col = if e.down { p.accent } else { p.text_muted };
-                            ui.label(egui::RichText::new(format!("{i:>2}. {dir} {label}")).monospace().color(col));
+                            ui.label(egui::RichText::new(format!("{i:>2}  {} {label}", if e.down { "↓" } else { "↑" })).font(egui::FontId::monospace(12.0)).color(col));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.small_button("×").clicked() {
-                                    remove_idx = Some(i);
-                                }
+                                if ui.small_button("×").clicked() { remove_idx = Some(i); }
                                 if ui.add(egui::DragValue::new(&mut e.delay).range(0..=65535).suffix("ms")).changed() {
                                     *dirty = true;
                                 }

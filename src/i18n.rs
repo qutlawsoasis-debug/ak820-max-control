@@ -1,4 +1,4 @@
-//! Bilingual localization (English & Russian) with automatic OS locale detection.
+//! Bilingual localization (English & Russian) with instant native OS locale detection.
 
 use serde::{Deserialize, Serialize};
 
@@ -19,13 +19,17 @@ impl Lang {
         }
         #[cfg(windows)]
         {
-            // Check Windows locale via environment/user preference fallback
-            if let Ok(output) = std::process::Command::new("powershell")
-                .args(["-NoProfile", "-Command", "(Get-Culture).TwoLetterISOLanguageName"])
-                .output()
-            {
-                let s = String::from_utf8_lossy(&output.stdout).trim().to_lowercase();
-                if s == "ru" {
+            // Instant Win32 API call — zero subprocess spawning, zero console flash.
+            let mut buf = [0u16; 85];
+            let len = unsafe {
+                windows_sys::Win32::Globalization::GetUserDefaultLocaleName(
+                    buf.as_mut_ptr(),
+                    buf.len() as i32,
+                )
+            };
+            if len > 0 {
+                let s = String::from_utf16_lossy(&buf[..(len as usize).saturating_sub(1)]);
+                if s.to_lowercase().starts_with("ru") {
                     return Lang::Ru;
                 }
             }
@@ -41,17 +45,11 @@ impl Lang {
         }
     }
 
+    #[allow(dead_code)]
     pub fn code(self) -> &'static str {
         match self {
             Lang::En => "EN",
             Lang::Ru => "RU",
-        }
-    }
-
-    pub fn toggle(self) -> Self {
-        match self {
-            Lang::En => Lang::Ru,
-            Lang::Ru => Lang::En,
         }
     }
 }

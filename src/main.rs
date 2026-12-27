@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod app;
 mod cli;
 mod device;
@@ -11,6 +13,14 @@ use std::path::PathBuf;
 
 use app::{Ak820App, NavTab};
 use eframe::egui::{self, IconData};
+
+#[cfg(windows)]
+fn attach_parent_console_for_cli() {
+    use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+    unsafe {
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
 
 fn load_icon() -> Option<IconData> {
     let bytes = include_bytes!("../assets/app_icon.png");
@@ -30,12 +40,15 @@ fn flag_value(args: &[String], name: &str) -> Option<String> {
 }
 
 fn main() -> anyhow::Result<()> {
-    env_logger::init();
     let args: Vec<String> = std::env::args().collect();
 
     if cli::is_cli_invocation(&args) {
+        #[cfg(windows)]
+        attach_parent_console_for_cli();
+        env_logger::init();
         return cli::run(&args);
     }
+    env_logger::init();
 
     let start_demo = args.iter().any(|a| a == "--demo");
     let start_minimized = args.iter().any(|a| a == "--minimized");
@@ -51,9 +64,9 @@ fn main() -> anyhow::Result<()> {
     let screenshot_path = flag_value(&args, "--screenshot").map(PathBuf::from);
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("AK820 Control — AJAZZ AK820 MAX HE")
+        .with_title("AK820 Control")
         .with_inner_size([1240.0, 820.0])
-        .with_min_inner_size([980.0, 680.0])
+        .with_min_inner_size([1020.0, 720.0])
         .with_visible(!start_minimized);
 
     if let Some(icon) = load_icon() {

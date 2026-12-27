@@ -35,11 +35,13 @@ pub struct ConnectedDeviceMeta {
     pub usb_manufacturer: String,
     pub usb_product: String,
     pub bcd_release: u16,
+    #[allow(dead_code)]
     pub verified: bool,
     pub has_bulk_ff67: bool,
     pub is_demo: bool,
     #[allow(dead_code)]
     pub path: String,
+    #[allow(dead_code)]
     pub all_interfaces: Vec<FoundDevice>,
 }
 
@@ -55,10 +57,13 @@ pub fn enumerate_interfaces(vid_filter: Option<(u16, u16)>) -> Result<Vec<FoundD
     for info in api.device_list() {
         let vid = info.vendor_id();
         let pid = info.product_id();
+        let up = info.usage_page();
         if let Some((tv, tp)) = vid_filter {
             if vid != tv || pid != tp {
                 continue;
             }
+        } else if up != CONFIG_USAGE_PAGE {
+            continue;
         }
         out.push(FoundDevice {
             path: info.path().to_string_lossy().into_owned(),
@@ -67,7 +72,7 @@ pub fn enumerate_interfaces(vid_filter: Option<(u16, u16)>) -> Result<Vec<FoundD
             manufacturer: info.manufacturer_string().unwrap_or("").to_string(),
             product: info.product_string().unwrap_or("").to_string(),
             release: info.release_number(),
-            usage_page: info.usage_page(),
+            usage_page: up,
             usage: info.usage(),
             interface_number: info.interface_number(),
         });
@@ -83,81 +88,96 @@ pub struct RealHidTransport {
 impl RealHidTransport {
     pub fn open_auto(target: Option<(u16, u16)>) -> Result<Self> {
         let api = HidApi::new().context("Failed to initialize hidapi")?;
-        let all: Vec<FoundDevice> = api
-            .device_list()
-            .map(|info| FoundDevice {
-                path: info.path().to_string_lossy().into_owned(),
-                vid: info.vendor_id(),
-                pid: info.product_id(),
-                manufacturer: info.manufacturer_string().unwrap_or("").to_string(),
-                product: info.product_string().unwrap_or("").to_string(),
-                release: info.release_number(),
-                usage_page: info.usage_page(),
-                usage: info.usage(),
-                interface_number: info.interface_number(),
-            })
-            .collect();
 
-        // Pick a matching config interface (usage page 0xFF68, usage 0x61).
-        let candidate = if let Some((tv, tp)) = target {
-            all.iter().find(|d| {
-                d.vid == tv
-                    && d.pid == tp
-                    && (d.usage_page == CONFIG_USAGE_PAGE && d.usage == CONFIG_USAGE
-                        || (d.usage_page == 0 && d.interface_number == 2))
-            })
-        } else {
-            // Prefer verified 0C45:80B1 first, then any catalog model.
-            catalog::CATALOG.iter().find_map(|m| {
-                all.iter().find(|d| {
-                    d.vid == m.vid
-                        && d.pid == m.pid
-                        && (d.usage_page == CONFIG_USAGE_PAGE && d.usage == CONFIG_USAGE
-                            || (d.usage_page == 0 && d.interface_number == 2))
-                })
-            })
-        };
+        // Filter strictly by VID/PID/usage BEFORE reading USB string descriptors,
+        // so unrelated/sleeping HID devices can never stall enumeration.
+        let mut chosen_raw = None;
+        let mut matching_raw = Vec::new();
+        for info in api.device_list() {
+            let vid = info.vendor_id();
+            let pid = info.product_id();
+            let is_match = if let Some((tv, tp)) = target {
+                vid == tv && pid == tp
+            } else {
+                catalog::find_by_vid_pid(vid, pid).is_some()
+            };
+            if !is_match {
+                continue;
+            }
+            let up = info.usage_page();
+            let u = info.usage();
+            let ifn = info.interface_number();
+            matching_raw.push((
+                info.path().to_string_lossy().into_owned(),
+                vid,
+                pid,
+                info.release_number(),
+                up,
+                u,
+                ifn,
+            ));
+            if (up == CONFIG_USAGE_PAGE && u == CONFIG_USAGE) || (up == 0 && ifn == 2) {
+                let rank = if vid == 0x0C45 && pid == 0x80B1 { 0 } else { 1 };
+                if chosen_raw.as_ref().map(|(r, _)| rank < *r).unwrap_or(true) {
+                    chosen_raw = Some((rank, matching_raw.len() - 1));
+                }
+            }
+        }
 
-        let Some(chosen) = candidate.cloned() else {
+        let Some((_, idx)) = chosen_raw else {
             return Err(anyhow!(
                 "No compatible keyboard found over USB (FF68:0061). Connect with the USB cable."
             ));
         };
+        let (path, vid, pid, release, _, _, _) = matching_raw[idx].clone();
 
-        let cpath = std::ffi::CString::new(chosen.path.as_str())
-            .context("Invalid HID device path")?;
-        let dev = api.open_path(&cpath).with_context(|| {
-            format!("Failed to open HID device {:04X}:{:04X}", chosen.vid, chosen.pid)
-        })?;
+        let cpath = std::ffi::CString::new(path.as_str()).context("Invalid HID device path")?;
+        let dev = api
+            .open_path(&cpath)
+            .with_context(|| format!("Failed to open HID device {:04X}:{:04X}", vid, pid))?;
 
-        let matching_ifaces: Vec<FoundDevice> = all
+        let usb_manufacturer = dev.get_manufacturer_string().ok().flatten().unwrap_or_default();
+        let usb_product = dev.get_product_string().ok().flatten().unwrap_or_default();
+
+        let matching_ifaces: Vec<FoundDevice> = matching_raw
             .into_iter()
-            .filter(|d| d.vid == chosen.vid && d.pid == chosen.pid)
+            .filter(|(_, v, p, _, _, _, _)| *v == vid && *p == pid)
+            .map(|(p, v, pd, rel, up, u, ifn)| FoundDevice {
+                path: p,
+                vid: v,
+                pid: pd,
+                manufacturer: usb_manufacturer.clone(),
+                product: usb_product.clone(),
+                release: rel,
+                usage_page: up,
+                usage: u,
+                interface_number: ifn,
+            })
             .collect();
         let has_bulk_ff67 = matching_ifaces
             .iter()
             .any(|d| d.usage_page == BULK_USAGE_PAGE || d.interface_number == 3);
-        let model = catalog::find_by_vid_pid(chosen.vid, chosen.pid);
+        let model = catalog::find_by_vid_pid(vid, pid);
 
         let meta = ConnectedDeviceMeta {
             model_name: model
                 .map(|m| m.name.to_string())
                 .unwrap_or_else(|| {
-                    if chosen.product.is_empty() {
-                        format!("Sonix HE {:04X}:{:04X}", chosen.vid, chosen.pid)
+                    if usb_product.is_empty() {
+                        format!("Sonix HE {vid:04X}:{pid:04X}")
                     } else {
-                        chosen.product.clone()
+                        usb_product.clone()
                     }
                 }),
-            vid: chosen.vid,
-            pid: chosen.pid,
-            usb_manufacturer: chosen.manufacturer.clone(),
-            usb_product: chosen.product.clone(),
-            bcd_release: chosen.release,
+            vid,
+            pid,
+            usb_manufacturer,
+            usb_product,
+            bcd_release: release,
             verified: model.map(|m| m.verified).unwrap_or(false),
             has_bulk_ff67,
             is_demo: false,
-            path: chosen.path,
+            path,
             all_interfaces: matching_ifaces,
         };
         Ok(Self { dev, meta })
@@ -427,6 +447,11 @@ pub fn read_region(
         if copy_len < chunk {
             out.resize(off + chunk, 0);
         }
+        // Early stop on empty macro region past the 400-byte index table.
+        if kind == RegionKind::Macros && off >= 400 && parsed.payload.iter().all(|&b| b == 0) {
+            out.resize(total, 0);
+            break;
+        }
         off += chunk;
     }
     Ok(out)
@@ -443,7 +468,8 @@ pub fn read_all_regions(tr: &mut dyn HidTransport) -> Result<RegionDump> {
         fn_layer: read_region(tr, RegionKind::FnLayer, None)?,
         rt: read_region(tr, RegionKind::Rt, None)?,
         dks: read_region(tr, RegionKind::Dks, None)?,
-        music: read_region(tr, RegionKind::Music, None).unwrap_or_else(|_| vec![0; 512]),
+        // Music region (0x32) is unused on AK820 MAX HE v1.06; read on demand in Diagnostics.
+        music: vec![0; RegionKind::Music.size()],
     })
 }
 

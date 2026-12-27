@@ -1,17 +1,22 @@
 # Changelog
 
+## 0.2.0 (2026-12-27)
+
+### Bug fixes
+- **No console window on Windows:** compiled with `windows_subsystem = "windows"` and `AttachConsole(ATTACH_PARENT_PROCESS)` for CLI invocations.
+- **Instant hardware connection (fixed 15 s stall):** `hidapi` now filters by VID/PID/UsagePage *before* querying USB string descriptors, preventing sleeping/unrelated HID devices from stalling startup.
+- **Faster startup read:** early-stops reading empty macro pages past the 400-byte index table and defers unused `0x32` music region read to Diagnostics.
+- **Zero fake data on startup:** removed demo fallback during initial connection; shows a clean connecting state until real hardware responds.
+- **Instant native locale detection:** replaced PowerShell subprocess call with Win32 `GetUserDefaultLocaleName`.
+
+### Design overhaul
+- Rebuilt UI in a restrained matte-carbon neutral palette (`#0F0F11` / `#18181B` / hairline `#2C2C31`, single steel-blue accent `#4F8EF7`), plus clean neutral light theme.
+- Loaded `Segoe UI Semibold` alongside regular and monospace fonts for clear typographic hierarchy.
+- Removed glowing neon borders, unicode emoji clutter from the sidebar, badge/pill soup, permanent bottom status bar, and repeated `RT` text on every keycap.
+- Added custom tactile filled precision sliders with `−`/`+` step buttons and smooth toggle switches.
+- Cleaner physical PBT-style 82-key ANSI render with subtle `2px` bottom indicator bars and crisp key legends.
+- Fixed clipped bottom controls so every panel fits comfortably inside `1240×820`.
+
 ## 0.1.0 (2026-12-27)
 
 - Initial public release tested against real **AJAZZ AK820 MAX HE (`0C45:80B1`, firmware `v1.06`)** hardware.
-- Native Rust GUI (`eframe`/`egui`) with dark & light themes and English / Russian localization.
-- Interactive 82-key ANSI board with multi-select, drag-lasso, quick group selectors, live RGB preview, live Hall-effect travel bars, and calibration heatmap.
-- **Actuation & Rapid Trigger** editor (0.01 mm precision, independent press/release sensitivity, linked toggle, continuous RT, bottom optimization, rampage flag, switch ID, live `0x66`/`0x67` switch travel gauge, quick presets).
-- **Advanced Keys Studio**: SOCD / Snap Tap (all 4 modes), Rappy Snappy (RS), DKS (4-stage × 4-key depth matrix), Mod-Tap (MT), Toggle (TGL), max-40 slot counter.
-- **Keymap & Fn Layer** editor with searchable picker (keyboard, modifier combos, media/consumer, mouse buttons, wheel, macros), swap helper, and diff highlights.
-- **Macro Studio**: up to 100 macros, live keyboard & mouse recorder (Windows), event timeline editor, delay normalizer, exact memory bar, and automatic remap on delete.
-- **RGB Lighting**: all 21 hardware effects + full Per-Key RGB painter (brush, hex input, swatches, group fills, gradients, Cyberpunk/Matrix/Sunset/Ice/FPS Focus themes).
-- **Calibration & Sensor Diagnostics**: live `0x64`/`0x65` 82-key round-robin stream, rest/bottom/live ADC telemetry, drift warning (> 12 counts), safe clear calibration with auto-backup.
-- **Hardware Settings**: polling rate (1K / 4K / 8K Hz), sleep timeout, top & bottom dead zones, stability mode, adaptive calibration, all-key wake, partial & full factory resets (`0x0F`) with auto-backup and confirmation.
-- **Profiles & Backups**: host-side profiles with JSON import/export, automatic timestamped backups on first connect/reset/restore, system tray & Windows autostart support.
-- **Diagnostics & Raw HID Console**: USB descriptors, decoded info, region hex inspector, raw `0xAA` packet sender, GitHub support report exporter.
-- **Built-in CLI** (`list`, `info`, `dump`, `restore`, `led`, `rt`, `stream`, `raw`).

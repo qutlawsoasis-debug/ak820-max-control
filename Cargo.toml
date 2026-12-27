@@ -1,6 +1,6 @@
 [package]
 name = "ak820-max-control"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Complete open-source configurator and CLI for AJAZZ AK820 MAX HE (0C45:80B1) and compatible Sonix Hall-Effect keyboards"
 license = "MIT"
@@ -28,6 +28,8 @@ anyhow = "1.0"
 winreg = "0.55"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_System_Console",
     "Win32_System_Threading",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
