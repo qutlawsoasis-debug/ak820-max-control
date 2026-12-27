@@ -1,0 +1,10 @@
+pub mod advanced;
+pub mod calibration;
+pub mod diagnostics;
+pub mod keyboard_widget;
+pub mod keymap;
+pub mod lighting;
+pub mod macros;
+pub mod performance;
+pub mod profiles;
+pub mod settings;

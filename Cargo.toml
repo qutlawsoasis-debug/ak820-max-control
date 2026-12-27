@@ -1,0 +1,43 @@
+[package]
+name = "ak820-max-control"
+version = "0.1.0"
+edition = "2021"
+description = "Complete open-source configurator and CLI for AJAZZ AK820 MAX HE (0C45:80B1) and compatible Sonix Hall-Effect keyboards"
+license = "MIT"
+repository = "https://github.com/qutlawsoasis-debug/ak820-max-control"
+readme = "README.md"
+keywords = ["ajazz", "ak820", "hall-effect", "keyboard", "hid"]
+categories = ["hardware-support", "gui", "command-line-utilities"]
+build = "build.rs"
+
+[dependencies]
+eframe = { version = "0.31.1", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+hidapi = "2.6"
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "6"
+rfd = "0.15"
+image = { version = "0.25", default-features = false, features = ["png"] }
+tray-icon = "0.20"
+log = "0.4"
+env_logger = "0.11"
+anyhow = "1.0"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+winres = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

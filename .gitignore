@@ -1,0 +1,8 @@
+/target
+**/*.rs.bk
+*.pdb
+*.log
+ak820_dump*.json
+/scratch
+.DS_Store
+Thumbs.db
