@@ -33,7 +33,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             lang: Lang::detect(),
-            theme: ThemeMode::Dark,
+            theme: ThemeMode::Light,
             close_to_tray: false,
             auto_backup: true,
             check_updates: true,

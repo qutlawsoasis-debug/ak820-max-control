@@ -509,6 +509,36 @@ pub fn write_region(
     Ok(())
 }
 
+/// Write a region, commit, and read back key bytes to verify hardware acceptance.
+pub fn write_region_verified(
+    tr: &mut dyn HidTransport,
+    kind: RegionKind,
+    data: &[u8],
+    commit: bool,
+) -> Result<bool> {
+    write_region(tr, kind, data, commit)?;
+    // Firmware quirk on 0C45:80B1 v1.06: LED (0x13) always reads RGB as FF FF FF / b8=1,
+    // so only verify effect/brightness/speed/direction for LED.
+    let readback = read_region(tr, kind, None)?;
+    let ok = match kind {
+        RegionKind::Led => {
+            readback.first() == data.first()
+                && readback.get(9) == data.get(9)
+                && readback.get(10) == data.get(10)
+                && readback.get(11) == data.get(11)
+        }
+        RegionKind::Settings => {
+            let n = SETTINGS_WRITE_LEN.min(data.len()).min(readback.len());
+            readback[..n] == data[..n]
+        }
+        _ => {
+            let n = data.len().min(readback.len());
+            readback[..n] == data[..n]
+        }
+    };
+    Ok(ok)
+}
+
 pub fn send_command(tr: &mut dyn HidTransport, command: u8, args: &[u8]) -> Result<[u8; REPORT_LEN]> {
     let tx = protocol::build_command(command, args);
     tr.write_report(&tx)?;

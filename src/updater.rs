@@ -274,6 +274,7 @@ fn download_and_swap(info: &ReleaseInfo, tx: &mpsc::Sender<UpdateEvent>) -> Resu
     }
 
     std::process::Command::new(&exe)
+        .arg("--restarted")
         .spawn()
         .context("Updated successfully, but failed to restart automatically")?;
 

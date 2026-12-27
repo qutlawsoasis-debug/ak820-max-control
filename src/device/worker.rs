@@ -1,4 +1,4 @@
-//! Background HID worker thread so the egui UI always runs smoothly at 60 FPS with zero blocking I/O.
+//! Background HID worker thread with verified writes, instant stop/restart, and zero UI blocking.
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
@@ -12,7 +12,7 @@ use super::transport::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StreamMode {
     Off,
-    /// `0x66` / `0x67` live travel simulation stream (safe test mode).
+    /// `0x66` / `0x67` live travel simulation stream (safe test mode, follows active key).
     Simulation,
     /// `0x64` / `0x65` full 82-key calibration stream (disables typing until stopped).
     Calibration,
@@ -21,8 +21,6 @@ pub enum StreamMode {
 #[derive(Debug)]
 pub enum WorkerCmd {
     ConnectAuto { demo: bool, target: Option<(u16, u16)> },
-    #[allow(dead_code)]
-    Disconnect,
     ReadAll,
     ReadRegion(RegionKind),
     WriteRegion { kind: RegionKind, data: Vec<u8>, commit: bool },
@@ -33,24 +31,15 @@ pub enum WorkerCmd {
     Shutdown,
 }
 
-#[allow(dead_code)]
-#[derive(Debug, Clone)]
-pub struct RawLogEntry {
-    pub timestamp: String,
-    pub tx: bool,
-    pub summary: String,
-    pub hex: String,
-}
-
 #[derive(Debug)]
 pub enum WorkerEvent {
     Connected { meta: ConnectedDeviceMeta, dump: RegionDump },
     Disconnected { reason: Option<String> },
     RegionRead { kind: RegionKind, data: Vec<u8> },
     AllRead(RegionDump),
-    WriteDone { kind: RegionKind, ok: bool, message: String },
+    WriteDone { kind: RegionKind, ok: bool, verified: bool, message: String },
     ProfileApplied { ok: bool, message: String },
-    ResetDone { #[allow(dead_code)] arg: u8, ok: bool, message: String },
+    ResetDone { ok: bool, message: String },
     StreamChanged(StreamMode),
     SensorBatch(Vec<SensorSample>),
     RawResult { ok: bool, summary: String, hex: String },
@@ -88,35 +77,21 @@ impl Drop for HidWorker {
     }
 }
 
-fn stop_stream_if_active(tr: &mut dyn HidTransport, mode: &mut StreamMode, save_calib: bool) {
-    match *mode {
-        StreamMode::Off => {}
-        StreamMode::Simulation => {
-            let _ = tr.write_report(&super::protocol::build_command(cmd::SIM_STOP, &[]));
-            // Drain brief tail packets
-            for _ in 0..80 {
-                match tr.read_report_timeout(5) {
-                    Ok(Some(rx)) if rx[1] == 0x55 && rx[2] == cmd::SIM_STOP => break,
-                    Ok(Some(_)) => {}
-                    _ => break,
-                }
-            }
-            *mode = StreamMode::Off;
-        }
-        StreamMode::Calibration => {
-            let stop_cmd = cmd::CALIB_END;
-            let _ = save_calib;
-            let _ = tr.write_report(&super::protocol::build_command(stop_cmd, &[]));
-            for _ in 0..120 {
-                match tr.read_report_timeout(5) {
-                    Ok(Some(rx)) if rx[1] == 0x55 && rx[2] == stop_cmd => break,
-                    Ok(Some(_)) => {}
-                    _ => break,
-                }
-            }
-            *mode = StreamMode::Off;
+fn stop_stream_if_active(tr: &mut dyn HidTransport, mode: &mut StreamMode, _save_calib: bool) {
+    let stop_cmd = match *mode {
+        StreamMode::Off => return,
+        StreamMode::Simulation => cmd::SIM_STOP,
+        StreamMode::Calibration => cmd::CALIB_END,
+    };
+    let _ = tr.write_report(&super::protocol::build_command(stop_cmd, &[]));
+    for _ in 0..120 {
+        match tr.read_report_timeout(6) {
+            Ok(Some(rx)) if rx[1] == 0x55 && rx[2] == stop_cmd => break,
+            Ok(Some(_)) => {}
+            _ => break,
         }
     }
+    *mode = StreamMode::Off;
 }
 
 fn worker_loop(cmd_rx: Receiver<WorkerCmd>, evt_tx: Sender<WorkerEvent>, start_demo: bool) {
@@ -135,14 +110,10 @@ fn worker_loop(cmd_rx: Receiver<WorkerCmd>, evt_tx: Sender<WorkerEvent>, start_d
     }
 
     loop {
-        // Drain pending commands first; block briefly only when idle.
         let next_cmd = if stream_mode != StreamMode::Off {
             cmd_rx.try_recv().ok()
         } else {
-            match cmd_rx.recv_timeout(Duration::from_millis(200)) {
-                Ok(c) => Some(c),
-                Err(_) => None,
-            }
+            cmd_rx.recv_timeout(Duration::from_millis(80)).ok()
         };
 
         if let Some(c) = next_cmd {
@@ -195,15 +166,6 @@ fn worker_loop(cmd_rx: Receiver<WorkerCmd>, evt_tx: Sender<WorkerEvent>, start_d
                         }
                     }
                 }
-                WorkerCmd::Disconnect => {
-                    want_auto = false;
-                    if let Some(tr) = transport.as_mut() {
-                        stop_stream_if_active(tr.as_mut(), &mut stream_mode, true);
-                    }
-                    transport = None;
-                    let _ = evt_tx.send(WorkerEvent::StreamChanged(StreamMode::Off));
-                    let _ = evt_tx.send(WorkerEvent::Disconnected { reason: None });
-                }
                 WorkerCmd::ReadAll => {
                     if let Some(tr) = transport.as_mut() {
                         let prev = stream_mode;
@@ -249,18 +211,24 @@ fn worker_loop(cmd_rx: Receiver<WorkerCmd>, evt_tx: Sender<WorkerEvent>, start_d
                         if prev != StreamMode::Off {
                             let _ = evt_tx.send(WorkerEvent::StreamChanged(StreamMode::Off));
                         }
-                        match transport::write_region(tr.as_mut(), kind, &data, commit) {
-                            Ok(()) => {
+                        match transport::write_region_verified(tr.as_mut(), kind, &data, commit) {
+                            Ok(verified) => {
                                 let _ = evt_tx.send(WorkerEvent::WriteDone {
                                     kind,
                                     ok: true,
-                                    message: format!("Wrote {} ({} B)", kind.name(), data.len()),
+                                    verified,
+                                    message: if verified {
+                                        format!("{} saved & verified", kind.name())
+                                    } else {
+                                        format!("{} written (readback differs)", kind.name())
+                                    },
                                 });
                             }
                             Err(e) => {
                                 let _ = evt_tx.send(WorkerEvent::WriteDone {
                                     kind,
                                     ok: false,
+                                    verified: false,
                                     message: e.to_string(),
                                 });
                             }
@@ -301,7 +269,7 @@ fn worker_loop(cmd_rx: Receiver<WorkerCmd>, evt_tx: Sender<WorkerEvent>, start_d
                             None => {
                                 let _ = evt_tx.send(WorkerEvent::ProfileApplied {
                                     ok: true,
-                                    message: "Profile applied and committed".into(),
+                                    message: "Profile applied & committed".into(),
                                 });
                             }
                             Some(msg) => {
@@ -318,7 +286,6 @@ fn worker_loop(cmd_rx: Receiver<WorkerCmd>, evt_tx: Sender<WorkerEvent>, start_d
                             Ok(_) => {
                                 thread::sleep(Duration::from_millis(250));
                                 let _ = evt_tx.send(WorkerEvent::ResetDone {
-                                    arg,
                                     ok: true,
                                     message: format!("Reset 0x{arg:02X} complete"),
                                 });
@@ -328,7 +295,6 @@ fn worker_loop(cmd_rx: Receiver<WorkerCmd>, evt_tx: Sender<WorkerEvent>, start_d
                             }
                             Err(e) => {
                                 let _ = evt_tx.send(WorkerEvent::ResetDone {
-                                    arg,
                                     ok: false,
                                     message: e.to_string(),
                                 });
@@ -377,7 +343,7 @@ fn worker_loop(cmd_rx: Receiver<WorkerCmd>, evt_tx: Sender<WorkerEvent>, start_d
                             Ok(rx) => {
                                 let _ = evt_tx.send(WorkerEvent::RawResult {
                                     ok: true,
-                                    summary: format!("RX cmd 0x{:02X}", rx[2]),
+                                    summary: format!("RX 0x{:02X}", rx[2]),
                                     hex: super::protocol::hex_bytes(&rx[1..]),
                                 });
                             }
@@ -400,10 +366,9 @@ fn worker_loop(cmd_rx: Receiver<WorkerCmd>, evt_tx: Sender<WorkerEvent>, start_d
             }
         }
 
-        // Pull live sensor packets while streaming.
         if stream_mode != StreamMode::Off {
             if let Some(tr) = transport.as_mut() {
-                match transport::parse_stream_batch(tr.as_mut(), 120, 8) {
+                match transport::parse_stream_batch(tr.as_mut(), 120, 12) {
                     Ok(samples) if !samples.is_empty() => {
                         let _ = evt_tx.send(WorkerEvent::SensorBatch(samples));
                     }

@@ -1,8 +1,8 @@
 [package]
 name = "ak820-max-control"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
-description = "Complete open-source configurator and CLI for AJAZZ AK820 MAX HE (0C45:80B1) and compatible Sonix Hall-Effect keyboards"
+description = "Industrial-grade native configurator & CLI for AJAZZ AK820 MAX HE (0C45:80B1) and compatible Sonix Hall-Effect keyboards"
 license = "MIT"
 repository = "https://github.com/qutlawsoasis-debug/ak820-max-control"
 readme = "README.md"
@@ -11,7 +11,8 @@ categories = ["hardware-support", "gui", "command-line-utilities"]
 build = "build.rs"
 
 [dependencies]
-eframe = { version = "0.31.1", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+wry = "0.50"
+tao = "0.32"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 hidapi = "2.6"

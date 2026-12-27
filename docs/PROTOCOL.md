@@ -35,13 +35,24 @@ byte 8..63   payload (up to 56 bytes)
 | Device Info | `0x10` | — | 48 B | Yes (`[3]=0x92`, `[4..5]=0x0C45`, `[6..7]=0x80B1`, `[8..9]=0x0106`, `[20]=0x05`) |
 | Settings | `0x11` | `0x21` | 32 B (16 written) | Yes (`[3]=sleep`, `[5]=polling`, `[8]=top_dz`, `[9]=bot_dz`, `[11]=stability`, `[14]=adaptive`, `[15]=all_wake`) |
 | Base Keymap | `0x12` | `0x22` | 512 B | Yes (128 × 4 B bindings) |
-| LED Config | `0x13` | `0x23` | 16 B | Yes (`[0]=effect`, `[1..3]=RGB`, `[8]=rainbow`, `[9]=br 1–5`, `[10]=spd 1–5`, `[11]=dir`) |
-| Per-Key RGB | `0x14` | `0x24` | 512 B (504 used) | Yes (126 × `[id, R, G, B]`) |
+| LED Config | `0x13` | `0x23` | 16 B | Yes — `[0]=effect`, `[9]=br 1–5`, `[10]=spd 1–5`, `[11]=dir` read back accurately (**Quirk:** `[1..3]` always reads back `FF FF FF` and `[8]` reads back `01` on `v1.06` regardless of written RGB/rainbow!) |
+| Per-Key RGB | `0x14` | `0x24` | 512 B (504 used) | Yes (126 × `[id, R, G, B]`; verified write/commit/readback) |
 | Macros | `0x15` | `0x25` | 4008 B | Yes (100 × u32 LE offsets + event records) |
 | Fn Layer | `0x16` | `0x26` | 512 B | Readable/writable (firmware may ignore overrides) |
-| Rapid Trigger | `0x17` | `0x27` | 1024 B | Yes (all 82 active keys populated with `03 01 0A 00 0A 00 0A 00`) |
-| DKS | `0x18` | `0x28` | 1024 B | Yes (64 × 16 B slots, slot 0 reserved) |
+| Rapid Trigger | `0x17` | `0x27` | 1024 B | Yes (all 82 active keys populated with `03 01 0A 00 0A 00 0A 00`; verified write/commit/readback) |
+| DKS | `0x18` | `0x28` | 1024 B | Yes (64 × 16 B slots, slot 0 reserved; verified write/commit/readback) |
 | Music | `0x32` | — | 512 B | Returns zeros (unused) |
+
+## Verified Write / Commit / Readback Matrix (`0C45:80B1` v1.06)
+
+All write commands were tested directly against real hardware on **2026-12-27** and immediately restored to original bytes:
+
+- `0x21 / 0x11` **Settings**: verified (`sleep 5 → 6 → 5`)
+- `0x22 / 0x12` **Keymap**: verified (slot 13 `02 00 04 00 → 00 00 00 00`)
+- `0x23 / 0x13` **LED**: effect, brightness, speed, and direction read back accurately (`br=4, spd=2, dir=1`). **Firmware quirk:** bytes `[1..3]` always read back `FF FF FF` and byte `[8]` always reads back `01` (with or without `AA 55`, commit, or `b4=00/01/FF`). The configurator therefore preserves chosen effect RGB/rainbow locally and verifies only bytes `0, 9, 10, 11` on readback.
+- `0x24 / 0x14` **Per-Key RGB**: verified (key 0 `00 12 34 56 → 00 00 00 00`)
+- `0x27 / 0x17` **Rapid Trigger**: verified (actuation `0x0A → 0x14 → 0x0A`)
+- `0x28 / 0x18` **DKS**: verified (slot 1 `10 1E 1E 10 → 00 00 00 00`)
 
 ## Live Sensor Stream (`0xFB`)
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0 (2026-12-27)
+
+### Complete UI & architecture overhaul
+- Replaced `eframe`/`egui` with native Rust **`wry` + `tao`** using the system **WebView2** runtime (zero Node/Electron bloat; HTML/CSS/SVG/JS bundled into a single self-contained executable).
+- Redesigned in a clean light industrial style inspired by Braun / Teenage Engineering / Apple: warm matte anodized-aluminum chassis (`#EAE9E4` / `#F4F3EF`), sculpted PBT keycaps with directional shadows, hairline dividers, calm neutral `Saved` state, and signal-orange (`#E85A1A`) accent reserved for unsaved changes and active states.
+- Added an animated **SVG cutaway Hall-effect switch monitor** with dynamic spring compression, actuation marker, sparkline trace, and automatic key-following (`0x66`/`0x67` streams the most recently moved key).
+- Every tab (`Actuation`, `Keymap`, `Advanced`, `Macros`, `Lighting`, `Calibration`, `Profiles`, `System`) now fits cleanly above the fold at `1240×860` with full EN/RU localization.
+
+### Hardware reliability & bug fixes
+- Added **`write_region_verified`** (write → commit → readback verification) for all writable memory regions (`0x21`, `0x22`, `0x23`, `0x24`, `0x27`, `0x28`).
+- Handled the **`0C45:80B1` v1.06 LED readback quirk**: `0x13` always returns `FF FF FF` / `b8=1` even after valid writes; effect RGB & rainbow preference are now preserved locally while verifying effect/brightness/speed/direction bytes `0, 9, 10, 11`.
+- Added a **Windows single-instance named mutex** (`Local\AK820Control-Instance`) so two windows never fight over `0xFF68` (with `--restarted` handoff for seamless self-updates).
+- Fixed macro naming off-by-one when creating a new macro.
+- Updated Linux CI/release workflows with `libwebkit2gtk-4.1-dev`, `libsoup-3.0-dev`, and `libjavascriptcoregtk-4.1-dev`.
+
 ## 0.3.0 (2026-12-27)
 
 ### Added
