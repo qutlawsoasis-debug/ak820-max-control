@@ -1171,6 +1171,29 @@
     return out;
   }
 
+  const osDark = window.matchMedia("(prefers-color-scheme: dark)");
+  const isDark = () => state.cfg.dark_mode ?? osDark.matches;
+
+  function applyTheme() {
+    document.documentElement.dataset.theme = isDark() ? "dark" : "light";
+    const b = $("btn-theme");
+    if (b) b.textContent = isDark() ? "☀" : "☾";
+  }
+
+  function addThemeButton() {
+    const b = document.createElement("button");
+    b.id = "btn-theme";
+    b.className = "btn btn-sm";
+    b.onclick = () => {
+      state.cfg.dark_mode = !isDark();
+      applyTheme();
+      post({ cmd: "save_cfg", patch: { dark_mode: state.cfg.dark_mode } });
+    };
+    document.querySelector(".header-right").appendChild(b);
+    osDark.addEventListener("change", applyTheme);
+    applyTheme();
+  }
+
   function wireControls() {
     document.querySelectorAll("#nav-tabs .tab").forEach(b => b.onclick = () => {
       state.tab = b.dataset.tab;
@@ -1418,6 +1441,7 @@
         state.profiles = evt.profiles || [];
         state.backups = evt.backups || [];
         if (evt.tab) state.tab = evt.tab;
+        applyTheme();
         renderAll();
         break;
       case "connected":
@@ -1524,6 +1548,7 @@
   };
 
   buildKeyboard();
+  addThemeButton();
   wireControls();
   applyLocalization();
 
