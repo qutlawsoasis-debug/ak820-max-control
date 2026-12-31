@@ -201,6 +201,7 @@ fn cfg_json(cfg: &AppConfig) -> Value {
         "check_updates": cfg.check_updates,
         "start_in_demo": cfg.start_in_demo,
         "color_order": cfg.color_order,
+        "dark_mode": cfg.dark_mode,
         "autostart": storage::is_autostart_enabled(),
     })
 }
@@ -372,13 +373,29 @@ pub fn run(opts: LaunchOptions) -> Result<()> {
         .map_err(|e| anyhow!("Failed to create window: {e}"))?;
 
     let ipc_proxy = proxy.clone();
-    let webview = WebViewBuilder::new()
+    let builder = WebViewBuilder::new()
         .with_html(bundled_html())
         .with_background_color((245, 246, 248, 255))
         .with_devtools(cfg!(debug_assertions))
         .with_ipc_handler(move |req| {
             let _ = ipc_proxy.send_event(UserEvent::Ipc(req.body().to_string()));
-        })
+        });
+
+    #[cfg(target_os = "linux")]
+    let webview = {
+        use tao::platform::unix::WindowExtUnix;
+        use wry::WebViewBuilderExtUnix;
+
+        let vbox = window
+            .default_vbox()
+            .ok_or_else(|| anyhow!("Window has no GTK container"))?;
+        builder
+            .build_gtk(vbox)
+            .map_err(|e| anyhow!("Failed to initialize WebKitGTK: {e}"))?
+    };
+
+    #[cfg(not(target_os = "linux"))]
+    let webview = builder
         .build(&window)
         .map_err(|e| anyhow!("Failed to initialize WebView2: {e}"))?;
 
@@ -692,6 +709,9 @@ pub fn run(opts: LaunchOptions) -> Result<()> {
                                     if matches!(norm.as_str(), "rgb" | "grb" | "bgr" | "rbg" | "gbr" | "brg") {
                                         cfg.color_order = norm;
                                     }
+                                }
+                                if let Some(b) = obj.get("dark_mode").and_then(|v| v.as_bool()) {
+                                    cfg.dark_mode = Some(b);
                                 }
                                 let _ = storage::save_config(&cfg);
                             }

@@ -33,6 +33,8 @@ pub struct AppConfig {
     pub macro_names: Vec<String>,
     #[serde(default = "default_rgb")]
     pub color_order: String,
+    #[serde(default)]
+    pub dark_mode: Option<bool>,
 }
 
 impl Default for AppConfig {
@@ -47,6 +49,7 @@ impl Default for AppConfig {
             active_profile: None,
             macro_names: vec![],
             color_order: default_rgb(),
+            dark_mode: None,
         }
     }
 }
